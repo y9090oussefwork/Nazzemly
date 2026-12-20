@@ -2,16 +2,18 @@
 
 :root {
   --background: oklch(13.2% 0.005 260);
-  --foreground: oklch(95.5% 0.003 260);
+  --foreground: oklch(91.5% 0.004 260);
   --gl-bg: oklch(13.2% 0.005 260);
-  --gl-surface: oklch(16.6% 0.006 260);
-  --gl-subtle: oklch(20.2% 0.007 260);
-  --gl-border: oklch(26.5% 0.008 260);
-  --gl-ink: oklch(95.5% 0.003 260);
-  --gl-muted: oklch(67% 0.008 260);
-  --gl-accent: oklch(95% 0.004 260);
+  --gl-surface: oklch(16.4% 0.006 260);
+  --gl-subtle: oklch(19.8% 0.007 260);
+  --gl-border: oklch(23% 0.006 260);
+  --gl-border-strong: oklch(30% 0.008 260);
+  --gl-focus-ring: oklch(46% 0.014 260);
+  --gl-ink: oklch(91.5% 0.004 260);
+  --gl-muted: oklch(64% 0.008 260);
+  --gl-accent: oklch(86% 0.007 260);
   --gl-accent-ink: oklch(14% 0.006 260);
-  --gl-accent-soft: oklch(22.5% 0.008 260);
+  --gl-accent-soft: oklch(22% 0.007 260);
   --gl-success-bg: oklch(22% 0.028 158);
   --gl-success-fg: oklch(78% 0.095 158);
   --gl-success-dot: oklch(70% 0.11 158);
@@ -35,15 +37,15 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-arabic);
   --font-mono: var(--font-geist-mono);
-  --color-zinc-100: oklch(95.5% 0.003 260);
-  --color-zinc-200: oklch(88% 0.005 260);
-  --color-zinc-300: oklch(79% 0.007 260);
-  --color-zinc-400: oklch(67% 0.008 260);
-  --color-zinc-500: oklch(56% 0.008 260);
-  --color-zinc-600: oklch(44% 0.008 260);
-  --color-zinc-700: oklch(33% 0.008 260);
-  --color-zinc-800: oklch(26.5% 0.008 260);
-  --color-zinc-900: oklch(16.6% 0.006 260);
+  --color-zinc-100: oklch(91.5% 0.004 260);
+  --color-zinc-200: oklch(85% 0.005 260);
+  --color-zinc-300: oklch(76% 0.007 260);
+  --color-zinc-400: oklch(64% 0.008 260);
+  --color-zinc-500: oklch(54% 0.008 260);
+  --color-zinc-600: oklch(40% 0.007 260);
+  --color-zinc-700: oklch(28.5% 0.007 260);
+  --color-zinc-800: oklch(23% 0.006 260);
+  --color-zinc-900: oklch(16.4% 0.006 260);
   --color-zinc-950: oklch(13.2% 0.005 260);
 }
 
@@ -80,7 +82,9 @@ body {
   --gl-bg: oklch(97.4% 0.003 260);
   --gl-surface: oklch(99.6% 0.002 260);
   --gl-subtle: oklch(94.8% 0.005 260);
-  --gl-border: oklch(89% 0.006 260);
+  --gl-border: oklch(90.5% 0.004 260);
+  --gl-border-strong: oklch(82% 0.007 260);
+  --gl-focus-ring: oklch(56% 0.014 260);
   --gl-ink: oklch(17.5% 0.008 260);
   --gl-muted: oklch(47% 0.008 260);
   --gl-accent: oklch(18% 0.008 260);
@@ -214,12 +218,61 @@ body {
   opacity: 0.9;
 }
 
+.dashboard-shell :where(input, select, textarea):focus,
 .dashboard-shell :where(input, select, textarea):focus-visible,
-.dashboard-shell :where(button, a):focus-visible,
+.admin-shell :where(input, select, textarea):focus,
 .admin-shell :where(input, select, textarea):focus-visible,
-.admin-shell :where(button, a):focus-visible {
-  outline: 2px solid var(--gl-accent);
+.public-shell :where(input, select, textarea):focus,
+.public-shell :where(input, select, textarea):focus-visible {
+  outline: none !important;
+  border-color: var(--gl-focus-ring) !important;
+  box-shadow: 0 0 0 2px color-mix(in oklch, var(--gl-focus-ring) 22%, transparent);
+}
+
+.dashboard-shell :where(button, a):focus-visible,
+.admin-shell :where(button, a):focus-visible,
+.public-shell :where(button, a):focus-visible {
+  outline: 1.5px solid var(--gl-focus-ring);
   outline-offset: 2px;
+}
+
+.dashboard-shell :where(.border-white\/10, .border-white\/15, .border-white\/20, .border-white\/25),
+.admin-shell :where(.border-white\/10, .border-white\/15, .border-white\/20, .border-white\/25) {
+  border-color: var(--gl-border);
+}
+
+/* Calm, restrained scrollbars everywhere */
+.dashboard-shell ::-webkit-scrollbar,
+.admin-shell ::-webkit-scrollbar,
+.public-shell ::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+.dashboard-shell ::-webkit-scrollbar-track,
+.admin-shell ::-webkit-scrollbar-track,
+.public-shell ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.dashboard-shell ::-webkit-scrollbar-thumb,
+.admin-shell ::-webkit-scrollbar-thumb,
+.public-shell ::-webkit-scrollbar-thumb {
+  background-color: var(--gl-border-strong);
+  border-radius: 9999px;
+}
+
+.dashboard-shell ::-webkit-scrollbar-thumb:hover,
+.admin-shell ::-webkit-scrollbar-thumb:hover,
+.public-shell ::-webkit-scrollbar-thumb:hover {
+  background-color: var(--gl-focus-ring);
+}
+
+.dashboard-shell *,
+.admin-shell *,
+.public-shell * {
+  scrollbar-width: thin;
+  scrollbar-color: var(--gl-border-strong) transparent;
 }
 
 .gl-num {

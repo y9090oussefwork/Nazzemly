@@ -186,8 +186,8 @@ export function SearchableSelect({
         className={`flex w-full items-center justify-between gap-2 rounded-lg border text-right transition-colors outline-none disabled:cursor-not-allowed disabled:opacity-50 ${
           compact
             ? 'border-[var(--gl-border)] bg-[var(--gl-surface)] px-2.5 py-1.5 text-xs font-bold text-[var(--gl-ink)] hover:border-[var(--gl-border-strong)]'
-            : 'min-h-[42px] border-[var(--gl-border)] bg-[var(--gl-bg)] px-3 py-2 text-sm text-[var(--gl-ink)] hover:border-[var(--gl-border-strong)] focus:border-[var(--gl-accent)]'
-        } ${open ? 'border-[var(--gl-accent)] ring-2 ring-[var(--gl-accent)]/15' : ''}`}
+            : 'min-h-[42px] border-[var(--gl-border)] bg-[var(--gl-bg)] px-3 py-2 text-sm text-[var(--gl-ink)] hover:border-[var(--gl-border-strong)] focus:border-[var(--gl-focus-ring)]'
+        } ${open ? 'border-[var(--gl-focus-ring)]' : ''}`}
       >
         <span className="flex min-w-0 flex-1 items-center gap-2 truncate">
           {displayLabel ? (
@@ -213,7 +213,7 @@ export function SearchableSelect({
       {open ? (
         <div
           role="listbox"
-          className={`absolute left-0 right-0 z-[70] mt-1.5 overflow-hidden rounded-xl border border-[var(--gl-border-strong)] bg-[var(--gl-surface)] shadow-2xl shadow-black/40 ${
+          className={`absolute left-0 right-0 z-[70] mt-1.5 overflow-hidden rounded-xl border border-[var(--gl-border-strong)] bg-[var(--gl-surface)] shadow-xl shadow-black/45 ${
             compact ? 'min-w-[230px]' : ''
           }`}
         >
@@ -227,7 +227,7 @@ export function SearchableSelect({
                 onChange={(e) => handleQueryChange(e.target.value)}
                 onKeyDown={handleKeyDown}
                 placeholder={searchPlaceholder}
-                className="w-full rounded-lg border border-[var(--gl-border)] bg-[var(--gl-bg)] py-2 pr-8 pl-8 text-xs font-semibold text-[var(--gl-ink)] outline-none placeholder:text-[var(--gl-muted)] focus:border-[var(--gl-accent)]"
+                className="w-full rounded-lg border border-[var(--gl-border)] bg-[var(--gl-bg)] py-2 pr-8 pl-8 text-xs font-semibold text-[var(--gl-ink)] outline-none placeholder:text-[var(--gl-muted)] focus:border-[var(--gl-focus-ring)]"
               />
               {loading ? (
                 <Loader2 className="absolute left-2.5 h-3.5 w-3.5 animate-spin text-[var(--gl-muted)]" />
