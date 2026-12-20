@@ -9,6 +9,8 @@ import { addExpense, deleteExpense } from '@/app/actions/merchant';
 import {
   getExpenseWorkspace, saveRecurringExpense, setRecurringExpenseActive, updateExpense,
 } from '@/app/actions/expense-schedules';
+import { useDashboardUser } from '@/app/dashboard/dashboard-shell';
+import { readClientCache, writeClientCache } from '@/lib/client-cache';
 
 type Modal = 'expense' | 'recurring' | null;
 
@@ -23,6 +25,8 @@ const frequencyLabels: Record<string, string> = {
 };
 
 export default function ExpensesPage() {
+  const currentUser = useDashboardUser();
+  const cacheKey = `expenses:${currentUser?.tenantId || 'default'}`;
   const [loading, setLoading] = useState(true);
   const [workspace, setWorkspace] = useState<any>({ expenses: [], schedules: [], currency: 'EGP' });
   const [notice, setNotice] = useState('');
@@ -31,17 +35,27 @@ export default function ExpensesPage() {
   const [recurringForm, setRecurringForm] = useState(emptyRecurring);
   const [isPending, startTransition] = useTransition();
 
-  const refresh = async () => {
-    setLoading(true);
+  const refresh = async (silent = false) => {
+    if (!silent) setLoading(true);
     const result = await getExpenseWorkspace();
     if (result.success) {
+      writeClientCache(cacheKey, result);
       setWorkspace(result);
       if (result.generated > 0) setNotice(`تم تسجيل ${result.generated} مصروف مستحق تلقائيًا.`);
     } else setNotice(result.error || 'تعذر تحميل المصروفات.');
     setLoading(false);
   };
 
-  useEffect(() => { void refresh(); }, []);
+  useEffect(() => {
+    const cached = readClientCache<any>(cacheKey);
+    if (cached) {
+      setWorkspace(cached.data);
+      setLoading(false);
+      if (cached.isFresh) return;
+    }
+    void refresh(Boolean(cached));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cacheKey]);
 
   const activeSchedules = useMemo(
     () => (workspace.schedules || []).filter((item: any) => item.isActive),

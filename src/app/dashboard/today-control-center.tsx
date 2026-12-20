@@ -39,36 +39,48 @@ function timeLabel(value: string | Date) {
   return date.toLocaleDateString('ar-EG');
 }
 
-export default function TodayControlCenter() {
-  const [attention, setAttention] = useState<AttentionItem[]>([]);
-  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
-  const [loading, setLoading] = useState(true);
+export default function TodayControlCenter({
+  initialAttention,
+  initialNotifications,
+}: {
+  initialAttention?: AttentionItem[];
+  initialNotifications?: NotificationItem[];
+}) {
+  const hasInitial = initialAttention !== undefined && initialNotifications !== undefined;
+  const [fetchedAttention, setFetchedAttention] = useState<AttentionItem[] | null>(null);
+  const [fetchedNotifications, setFetchedNotifications] = useState<NotificationItem[] | null>(null);
+  const [fetching, setFetching] = useState(!hasInitial);
   const [isPending, startTransition] = useTransition();
+
+  const attention = fetchedAttention ?? initialAttention ?? [];
+  const notifications = fetchedNotifications ?? initialNotifications ?? [];
+  const loading = hasInitial && fetchedAttention === null ? false : fetching;
 
   const fetchCenterData = async () => {
     const [operations, notificationResult] = await Promise.all([getOperationsCenter(), getNotifications()]);
-    if (operations.success) setAttention(operations.attention as AttentionItem[]);
-    if (notificationResult.success) setNotifications(notificationResult.notifications as NotificationItem[]);
-    setLoading(false);
+    if (operations.success) setFetchedAttention(operations.attention as AttentionItem[]);
+    if (notificationResult.success) setFetchedNotifications(notificationResult.notifications as NotificationItem[]);
+    setFetching(false);
   };
 
   const refresh = async () => {
-    setLoading(true);
+    setFetching(true);
     await fetchCenterData();
   };
 
   useEffect(() => {
+    if (hasInitial) return;
     let active = true;
     void Promise.all([getOperationsCenter(), getNotifications()]).then(([operations, notificationResult]) => {
       if (!active) return;
-      if (operations.success) setAttention(operations.attention as AttentionItem[]);
-      if (notificationResult.success) setNotifications(notificationResult.notifications as NotificationItem[]);
-      setLoading(false);
+      if (operations.success) setFetchedAttention(operations.attention as AttentionItem[]);
+      if (notificationResult.success) setFetchedNotifications(notificationResult.notifications as NotificationItem[]);
+      setFetching(false);
     });
     return () => {
       active = false;
     };
-  }, []);
+  }, [hasInitial]);
 
   const unread = notifications.filter((item) => !item.readAt);
 
@@ -76,7 +88,9 @@ export default function TodayControlCenter() {
     startTransition(async () => {
       const result = await markNotificationsRead(unread.map((item) => item.id));
       if (result.success) {
-        setNotifications((items) => items.map((item) => ({ ...item, readAt: item.readAt || new Date() })));
+        setFetchedNotifications((items) =>
+          (items ?? notifications).map((item) => ({ ...item, readAt: item.readAt || new Date() })),
+        );
       }
     });
 

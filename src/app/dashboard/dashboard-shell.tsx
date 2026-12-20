@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { FormEvent, useEffect, useState, useTransition } from 'react';
+import { createContext, FormEvent, useContext, useEffect, useState, useTransition } from 'react';
 import {
   ArrowRight,
   BellRing,
@@ -27,13 +27,11 @@ import {
   WalletCards,
   X,
 } from 'lucide-react';
-import { getCurrentUser, logoutMerchant } from '@/app/actions/auth';
-import { getMerchantOnboardingState } from '@/app/actions/merchant-profile';
-import { getGlobalSearchResults, getOperationsCenter } from '@/app/actions/operations-center';
+import { logoutMerchant } from '@/app/actions/auth';
+import { getGlobalSearchResults } from '@/app/actions/operations-center';
 import {
   enterMerchantDashboard,
   exitMerchantDashboard,
-  getImpersonationSwitchList,
 } from '@/app/actions/superadmin';
 import DashboardAccessGate from './dashboard-access-gate';
 
@@ -95,27 +93,49 @@ const routeTitles: Record<string, string> = {
   '/dashboard/support': 'الدعم والمساعدة',
 };
 
-interface ActiveSessionInfo {
+export interface DashboardSessionUser {
+  userId: string;
+  username: string;
   role: string;
   tenantId: string;
   storeName: string;
+  currency: string;
   tenantStatus: string;
-  tenantExpiry: string | Date | null;
+  tenantExpiry: string | null;
   isImpersonating: boolean;
+}
+
+export interface DashboardBootstrapData {
+  user: DashboardSessionUser;
+  onboardingCompleted: boolean;
+  navCounts: Record<string, number>;
+  switchStores: Array<{ id: string; storeName: string; saasStatus: string }>;
+}
+
+const DashboardSessionContext = createContext<DashboardSessionUser | null>(null);
+
+export function useDashboardUser(): DashboardSessionUser | null {
+  return useContext(DashboardSessionContext);
 }
 
 type SearchResultRow = { title: string; subtitle: string; href: string };
 
-export default function DashboardShell({ children }: { children: React.ReactNode }) {
+export default function DashboardShell({
+  bootstrap,
+  children,
+}: {
+  bootstrap: DashboardBootstrapData;
+  children: React.ReactNode;
+}) {
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
 
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [sessionInfo, setSessionInfo] = useState<ActiveSessionInfo | null>(null);
-  const [switchStores, setSwitchStores] = useState<Array<{ id: string; storeName: string; saasStatus: string }>>([]);
-  const [navCounts, setNavCounts] = useState<Record<string, number>>({});
+  const sessionInfo = bootstrap.user;
+  const switchStores = bootstrap.switchStores;
+  const navCounts = bootstrap.navCounts;
   const [switching, startSwitch] = useTransition();
 
   // Command Search (Ctrl+K)
@@ -171,51 +191,14 @@ export default function DashboardShell({ children }: { children: React.ReactNode
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  // Load user session, owner impersonation list, and sidebar operational badge counts
+  // Redirect incomplete merchants to setup without extra server roundtrips
   useEffect(() => {
-    let live = true;
-    void getCurrentUser().then(async (user) => {
-      if (!live) return;
-      if (user) {
-        setSessionInfo({
-          role: user.role,
-          tenantId: user.tenantId,
-          storeName: user.storeName,
-          tenantStatus: user.tenantStatus,
-          tenantExpiry: user.tenantExpiry,
-          isImpersonating: Boolean(user.isImpersonating),
-        });
-        if (user.role === 'super_admin' && user.isImpersonating) {
-          const listRes = await getImpersonationSwitchList();
-          if (live && listRes.success) setSwitchStores(listRes.stores);
-        } else {
-          const onboarding = await getMerchantOnboardingState();
-          if (!live) return;
-          const allowed = pathname === '/dashboard/setup' || pathname === '/dashboard/support';
-          if (onboarding.success && !onboarding.completed && !allowed) {
-            router.replace('/dashboard/setup');
-            return;
-          }
-        }
-        const ops = await getOperationsCenter();
-        if (live && ops.success && Array.isArray(ops.attention)) {
-          const counts: Record<string, number> = {};
-          for (const item of ops.attention as Array<{ key: string; count: number; href?: string }>) {
-            const href = item.href || '';
-            if (href.includes('/orders') || item.key.includes('order')) counts.orders = (counts.orders || 0) + item.count;
-            else if (href.includes('requests') || item.key.includes('payment')) counts.payments = (counts.payments || 0) + item.count;
-            else if (href.includes('/renewals') || item.key.includes('renew') || item.key.includes('expir')) counts.renewals = (counts.renewals || 0) + item.count;
-            else if (href.includes('/warranties') || item.key.includes('warrant')) counts.warranties = (counts.warranties || 0) + item.count;
-            else if (href.includes('/services') || item.key.includes('stock')) counts.stock = (counts.stock || 0) + item.count;
-          }
-          setNavCounts(counts);
-        }
-      }
-    });
-    return () => {
-      live = false;
-    };
-  }, [pathname, router]);
+    if (sessionInfo.role === 'super_admin' && sessionInfo.isImpersonating) return;
+    const allowed = pathname === '/dashboard/setup' || pathname === '/dashboard/support';
+    if (!bootstrap.onboardingCompleted && !allowed) {
+      router.replace('/dashboard/setup');
+    }
+  }, [pathname, router, bootstrap.onboardingCompleted, sessionInfo.role, sessionInfo.isImpersonating]);
 
   const handleGlobalSearch = (event: FormEvent) => {
     event.preventDefault();
@@ -525,7 +508,9 @@ export default function DashboardShell({ children }: { children: React.ReactNode
         </header>
 
         <main className="px-4 py-5 sm:px-6 lg:px-8">
-          <DashboardAccessGate>{children}</DashboardAccessGate>
+          <DashboardSessionContext.Provider value={sessionInfo}>
+            <DashboardAccessGate user={sessionInfo}>{children}</DashboardAccessGate>
+          </DashboardSessionContext.Provider>
         </main>
       </div>
 

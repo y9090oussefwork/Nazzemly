@@ -6,6 +6,8 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowLeft, CheckCheck, Pencil, RefreshCw, Search, Send, Tag, X } from 'lucide-react';
 import { getCustomers, updateCustomer } from '@/app/actions/merchant';
 import { bulkUpdateCustomers, sendTelegramBulkMessage } from '@/app/actions/customer-engagement';
+import { readClientCache, writeClientCache } from '@/lib/client-cache';
+import { useDashboardUser } from '../dashboard-shell';
 
 type Customer = {
   id: string; name: string; phone: string; email?: string | null; company?: string | null; notes?: string | null;
@@ -40,14 +42,42 @@ export default function CustomersPage() {
   const [loading, setLoading] = useState(true);
   const [pending, startTransition] = useTransition();
 
+  const dashboardUser = useDashboardUser();
+  const cacheKey = `${dashboardUser?.tenantId || 'tenant'}:customers:${query}`;
+
   useEffect(() => { if (legacyCustomerId) router.replace(`/dashboard/customers/${legacyCustomerId}`); }, [legacyCustomerId, router]);
-  const refresh = async () => {
-    setLoading(true);
+  const fetchCustomers = async (silent = false) => {
+    if (!silent) setLoading(true);
     const result = await getCustomers({ search: query, pageSize: 100 });
-    if (result.success) setCustomers(result.customers as Customer[]); else setNotice(result.error || 'تعذر جلب العملاء.');
+    if (result.success) {
+      setCustomers(result.customers as Customer[]);
+      writeClientCache(cacheKey, result.customers);
+    } else {
+      setNotice(result.error || 'تعذر جلب العملاء.');
+    }
     setLoading(false);
   };
-  useEffect(() => { if (!legacyCustomerId) void refresh(); }, [legacyCustomerId]);
+  const refresh = async () => {
+    await fetchCustomers(false);
+  };
+  useEffect(() => {
+    if (legacyCustomerId) return;
+    let active = true;
+    void Promise.resolve().then(async () => {
+      if (!active) return;
+      const cached = readClientCache<Customer[]>(cacheKey);
+      if (cached) {
+        setCustomers(cached.data);
+        setLoading(false);
+        if (cached.isFresh) return;
+      }
+      await fetchCustomers(Boolean(cached));
+    });
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [legacyCustomerId, cacheKey]);
 
   const tagOptions = useMemo(() => {
     const counts = new Map<string, number>();

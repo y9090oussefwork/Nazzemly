@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { cache } from 'react';
 import { cookies, headers } from 'next/headers';
 import { prisma } from './prisma';
 import { hashPassword, hashToken, randomToken } from './security';
@@ -18,6 +19,7 @@ export interface SessionContext {
   role: string;
   tenantId: string;
   storeName: string;
+  currency: string;
   permissions: string[];
   tenantStatus: string;
   tenantExpiry: Date | null;
@@ -31,6 +33,7 @@ interface LoginPayload {
   role: string;
   tenantId: string;
   storeName: string;
+  currency?: string;
   permissions: string[];
 }
 
@@ -93,7 +96,7 @@ export async function clearImpersonatedTenantCookie(): Promise<void> {
   cookieStore.delete(IMPERSONATE_COOKIE);
 }
 
-export async function getSession(): Promise<SessionContext | null> {
+export const getSession = cache(async (): Promise<SessionContext | null> => {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) return null;
 
@@ -114,6 +117,7 @@ export async function getSession(): Promise<SessionContext | null> {
         select: {
           id: true,
           storeName: true,
+          currency: true,
           saasStatus: true,
           saasExpiry: true,
         },
@@ -133,10 +137,12 @@ export async function getSession(): Promise<SessionContext | null> {
   }
 
   if (now.getTime() - session.lastSeenAt.getTime() > 15 * 60 * 1000) {
-    await prisma.session.update({
-      where: { id: session.id },
-      data: { lastSeenAt: now },
-    });
+    void prisma.session
+      .update({
+        where: { id: session.id },
+        data: { lastSeenAt: now },
+      })
+      .catch(() => {});
   }
 
   if (session.user.role === 'super_admin') {
@@ -144,7 +150,7 @@ export async function getSession(): Promise<SessionContext | null> {
     if (impersonatedTenantId && impersonatedTenantId !== 'system_tenant') {
       const targetTenant = await prisma.tenant.findUnique({
         where: { id: impersonatedTenantId },
-        select: { id: true, storeName: true, saasStatus: true, saasExpiry: true },
+        select: { id: true, storeName: true, currency: true, saasStatus: true, saasExpiry: true },
       });
       if (targetTenant) {
         return {
@@ -154,6 +160,7 @@ export async function getSession(): Promise<SessionContext | null> {
           role: session.user.role,
           tenantId: targetTenant.id,
           storeName: targetTenant.storeName,
+          currency: targetTenant.currency || 'EGP',
           permissions: ['all'],
           tenantStatus: targetTenant.saasStatus,
           tenantExpiry: targetTenant.saasExpiry,
@@ -171,13 +178,14 @@ export async function getSession(): Promise<SessionContext | null> {
     role: session.user.role,
     tenantId: session.tenant.id,
     storeName: session.tenant.storeName,
+    currency: session.tenant.currency || 'EGP',
     permissions: session.user.permissions,
     tenantStatus: session.tenant.saasStatus,
     tenantExpiry: session.tenant.saasExpiry,
     isImpersonating: false,
     impersonatedStoreName: null,
   };
-}
+});
 
 export async function requireAuth(): Promise<SessionContext> {
   const session = await getSession();

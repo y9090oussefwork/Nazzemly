@@ -1,17 +1,17 @@
-/* eslint-disable @typescript-eslint/no-explicit-any, react-hooks/set-state-in-effect, react-hooks/immutability */
+/* eslint-disable @typescript-eslint/no-explicit-any, react-hooks/set-state-in-effect */
 'use client';
 
 import { useState, useEffect, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { getCurrentUser } from '@/app/actions/auth';
 import {
   changeMerchantPassword,
   requestSaaSRecharge,
   renewSaaSPlan,
   setSaaSAutoRenew,
-  getMySaaSPayments,
-  getSaaSBillingOverview,
 } from '@/app/actions/billing';
+import { getBillingPageBundle } from '@/app/actions/dashboard-bundles';
+import { useDashboardUser } from '@/app/dashboard/dashboard-shell';
+import { readClientCache, writeClientCache } from '@/lib/client-cache';
 import {
   Wallet,
   Clock,
@@ -33,9 +33,9 @@ type BillingTab = 'account' | 'wallet' | 'subscription' | 'referral';
 
 export default function BillingPage() {
   const router = useRouter();
-  const [currentUser, setCurrentUser] = useState<any>(null);
+  const currentUser = useDashboardUser();
+  const cacheKey = `billing:${currentUser?.tenantId || 'default'}`;
   const [isPending, startTransition] = useTransition();
-  const [mounted, setMounted] = useState(false);
 
   // States
   const [tenant, setTenant] = useState<any>(null);
@@ -51,48 +51,35 @@ export default function BillingPage() {
   const [passwordForm, setPasswordForm] = useState({ currentPassword: '', password: '', confirm: '' });
   const [rechargeForm, setRechargeForm] = useState({ amount: 150, method: 'vodafone_cash' as 'vodafone_cash' | 'instapay', senderIdentifier: '' });
 
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  useEffect(() => {
-    if (!mounted) return;
-    async function loadUser() {
-      const user = await getCurrentUser();
-      if (!user) {
-        router.push('/login');
-      } else {
-        setCurrentUser(user);
-        await refreshBillingData();
+  const applyBundle = (overviewRes: any, payRes: any) => {
+    if (overviewRes?.success && overviewRes.tenant) {
+      setTenant(overviewRes.tenant);
+      if (overviewRes.tenant.saasPlan && overviewRes.tenant.saasPlan !== 'free_trial') {
+        setSelectedPlanCode(overviewRes.tenant.saasPlan);
       }
+    } else {
+      setTenant(null);
+      setBillingNotice(overviewRes?.error || 'تعذر تحميل حالة الاشتراك. حاول تحديث الصفحة.');
     }
-    loadUser();
-  }, [mounted, router]);
 
-  const refreshBillingData = async () => {
-    setBillingLoading(true);
+    if (payRes?.success) {
+      setMyPayments(payRes.requests);
+      setPlans(payRes.plans || []);
+      if (payRes.plans?.length && !payRes.plans.some((plan: any) => plan.code === selectedPlanCode)) {
+        setSelectedPlanCode(payRes.plans[0].code);
+      }
+    } else if (overviewRes?.success) {
+      setBillingNotice(payRes?.error || 'تعذر تحميل تفاصيل الباقات وطلبات الشحن.');
+    }
+  };
+
+  const refreshBillingData = async (silent = false) => {
+    if (!silent) setBillingLoading(true);
     setBillingNotice('');
     try {
-      const [overviewRes, payRes] = await Promise.all([getSaaSBillingOverview(), getMySaaSPayments()]);
-      if (overviewRes.success && overviewRes.tenant) {
-        setTenant(overviewRes.tenant);
-        if (overviewRes.tenant.saasPlan && overviewRes.tenant.saasPlan !== 'free_trial') {
-          setSelectedPlanCode(overviewRes.tenant.saasPlan);
-        }
-      } else {
-        setTenant(null);
-        setBillingNotice(overviewRes.error || 'تعذر تحميل حالة الاشتراك. حاول تحديث الصفحة.');
-      }
-
-      if (payRes.success) {
-        setMyPayments(payRes.requests);
-        setPlans(payRes.plans || []);
-        if (payRes.plans?.length && !payRes.plans.some((plan: any) => plan.code === selectedPlanCode)) {
-          setSelectedPlanCode(payRes.plans[0].code);
-        }
-      } else if (overviewRes.success) {
-        setBillingNotice(payRes.error || 'تعذر تحميل تفاصيل الباقات وطلبات الشحن.');
-      }
+      const bundle = await getBillingPageBundle();
+      writeClientCache(cacheKey, bundle);
+      applyBundle(bundle.overviewRes, bundle.payRes);
     } catch (e) {
       console.error('Error fetching billing data:', e);
       setBillingNotice('تعذر الاتصال بخدمة الفوترة الآن. أعد المحاولة بعد لحظات.');
@@ -100,6 +87,18 @@ export default function BillingPage() {
       setBillingLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (!currentUser) return;
+    const cached = readClientCache<Awaited<ReturnType<typeof getBillingPageBundle>>>(cacheKey);
+    if (cached) {
+      applyBundle(cached.data.overviewRes, cached.data.payRes);
+      setBillingLoading(false);
+      if (cached.isFresh) return;
+    }
+    void refreshBillingData(Boolean(cached));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cacheKey, currentUser]);
 
   const handlePasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -191,8 +190,6 @@ export default function BillingPage() {
     if (diff === 0) return <span className="text-amber-500 font-bold">ينتهي اليوم</span>;
     return <span className="text-emerald-500 font-bold">{end.toLocaleDateString('en-GB')} ({diff} يوم متبقي)</span>;
   };
-
-  if (!mounted) return null;
 
   if (!currentUser) {
     return (

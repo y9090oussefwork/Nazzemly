@@ -21,9 +21,12 @@ import {
   revealOrderInputValues,
   updateOrderFulfillmentStatus,
 } from '@/app/actions/order-fulfillment';
+import { getOrdersPageBundle } from '@/app/actions/dashboard-bundles';
 import { cancelOrderAndRefund, compensateOrderCustomer } from '@/app/actions/refunds';
 import HelpTip from '@/app/dashboard/help-tip';
-import SubscriptionWorkspace from './subscription-workspace';
+import { useDashboardUser } from '@/app/dashboard/dashboard-shell';
+import { readClientCache, writeClientCache } from '@/lib/client-cache';
+import SubscriptionWorkspace, { type Subscription } from './subscription-workspace';
 
 type OrderRow = Awaited<ReturnType<typeof getOrders>>[number];
 
@@ -261,17 +264,23 @@ function OrderCard({ order, currency, refresh, notify }: {
 }
 
 export default function OrdersPage() {
+  const currentUser = useDashboardUser();
   const [orders, setOrders] = useState<OrderRow[]>([]);
+  const [initialSubscriptions, setInitialSubscriptions] = useState<Subscription[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState('');
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('');
-  const currency = 'EGP';
+  const currency = currentUser?.currency || 'EGP';
+  const cacheKey = `orders:${currentUser?.tenantId || 'default'}:${status || 'all'}:${query.trim()}`;
 
-  const refresh = async () => {
-    setLoading(true);
+  const refresh = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
-      setOrders(await getOrders({ status: status || undefined, query: query || undefined, queueOnly: true }));
+      const bundle = await getOrdersPageBundle({ status: status || undefined, query: query || undefined, queueOnly: true });
+      writeClientCache(cacheKey, bundle);
+      setOrders(bundle.orders);
+      setInitialSubscriptions(bundle.subscriptions as unknown as Subscription[]);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'تعذر تحميل الطلبات.');
     } finally {
@@ -279,7 +288,16 @@ export default function OrdersPage() {
     }
   };
 
-  useEffect(() => { void refresh(); }, [status]);
+  useEffect(() => {
+    const cached = readClientCache<Awaited<ReturnType<typeof getOrdersPageBundle>>>(cacheKey);
+    if (cached) {
+      setOrders(cached.data.orders);
+      setInitialSubscriptions(cached.data.subscriptions as unknown as Subscription[]);
+      setLoading(false);
+      if (cached.isFresh) return;
+    }
+    void refresh(Boolean(cached));
+  }, [status, currentUser?.tenantId]);
 
   const stats = useMemo(() => ({
     all: orders.length,
@@ -333,7 +351,7 @@ export default function OrdersPage() {
           <h2 className="mt-2 text-2xl font-black">الاشتراكات والتجديد</h2>
           <p className="mt-2 text-sm leading-7 text-zinc-400">راجع الاشتراكات، تابع ما ينتهي قريباً، وجدّد أو ألغِ مع استرداد القيمة عند الحاجة.</p>
         </div>
-        <SubscriptionWorkspace />
+        <SubscriptionWorkspace initialItems={initialSubscriptions} parentLoading={loading && initialSubscriptions === null} />
       </section>    </section>
   );
 }

@@ -35,7 +35,23 @@ export function monthlyRecurringEstimate(amount: number, frequency: RecurringFre
   return amount / (step * 12);
 }
 
-export async function syncDueRecurringExpenses(tenantId: string, through = new Date()) {
+const RECURRING_TTL_MS = 60_000;
+const globalForRecurring = globalThis as unknown as {
+  __nazzemlyRecurringSyncMap?: Map<string, number>;
+};
+const lastRecurringSync =
+  globalForRecurring.__nazzemlyRecurringSyncMap ?? (globalForRecurring.__nazzemlyRecurringSyncMap = new Map());
+
+export async function syncDueRecurringExpenses(tenantId: string, through = new Date(), force = false) {
+  const nowMs = through.getTime();
+  if (!force) {
+    const lastRun = lastRecurringSync.get(tenantId) || 0;
+    if (nowMs - lastRun < RECURRING_TTL_MS) {
+      return 0;
+    }
+  }
+  lastRecurringSync.set(tenantId, nowMs);
+
   const boundary = new Date(Date.UTC(through.getUTCFullYear(), through.getUTCMonth(), through.getUTCDate(), 23, 59, 59, 999));
   const schedules = await prisma.recurringExpense.findMany({
     where: {

@@ -15,6 +15,8 @@ import {
   savePaymentMethods,
 } from '@/app/actions/merchant-profile';
 import HelpTip from '@/app/dashboard/help-tip';
+import { useDashboardUser } from '@/app/dashboard/dashboard-shell';
+import { readClientCache, writeClientCache } from '@/lib/client-cache';
 
 type ContactRow = { id: string; type: string; label: string; value: string; url: string; showInBot: boolean };
 type PaymentRow = { id: string; type: string; label: string; accountIdentifier: string; directPaymentUrl: string; instructions: string; isActive: boolean; showInBot: boolean };
@@ -38,7 +40,9 @@ export default function StoreSettingsPage() {
   const searchParams = useSearchParams();
   const activeTab = searchParams.get('tab') || 'store';
   const router = useRouter();
-  const [loading, setLoading] = useState(true);
+  const currentUser = useDashboardUser();
+  const cacheKey = `settings:${currentUser?.tenantId || 'default'}`;
+  const [loading, setLoading] = useState(activeTab === 'store');
   const [notice, setNotice] = useState('');
   const [isPending, startTransition] = useTransition();
   const [business, setBusiness] = useState({ storeName: '', businessType: '', businessDescription: '', websiteUrl: '' });
@@ -47,8 +51,7 @@ export default function StoreSettingsPage() {
   const [rechargeAmounts, setRechargeAmounts] = useState('50,100,200,500');
   const [completed, setCompleted] = useState(false);
 
-  const refresh = async () => {
-    const profile = await getMerchantProfile();
+  const applyProfile = (profile: Awaited<ReturnType<typeof getMerchantProfile>>) => {
     setBusiness({
       storeName: profile.storeName,
       businessType: profile.businessType || '',
@@ -59,10 +62,27 @@ export default function StoreSettingsPage() {
     setPayments(profile.paymentMethods.map((item) => ({ id: item.id, type: item.type, label: item.label, accountIdentifier: item.accountIdentifier, directPaymentUrl: item.directPaymentUrl || '', instructions: item.instructions || '', isActive: item.isActive, showInBot: item.showInBot })));
     setRechargeAmounts(menuAmounts(profile.botSettings?.menuConfig));
     setCompleted(profile.completed);
+  };
+
+  const refresh = async (silent = false) => {
+    if (!silent) setLoading(true);
+    const profile = await getMerchantProfile();
+    writeClientCache(cacheKey, profile);
+    applyProfile(profile);
     setLoading(false);
   };
 
-  useEffect(() => { void refresh(); }, []);
+  useEffect(() => {
+    if (activeTab !== 'store') return;
+    const cached = readClientCache<Awaited<ReturnType<typeof getMerchantProfile>>>(cacheKey);
+    if (cached) {
+      applyProfile(cached.data);
+      setLoading(false);
+      if (cached.isFresh) return;
+    }
+    void refresh(Boolean(cached));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, cacheKey]);
   useEffect(() => { if (activeTab === 'setup') router.replace('/dashboard/setup'); }, [activeTab, router]);
 
   const submitBusiness = (event: FormEvent) => {

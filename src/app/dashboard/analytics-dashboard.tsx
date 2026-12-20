@@ -33,29 +33,36 @@ const money = (value: number, currency: string) =>
 const compactMoney = (value: number) =>
   new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(Number(value || 0));
 
-export default function AnalyticsDashboard() {
+export default function AnalyticsDashboard({ initialData }: { initialData?: any }) {
   const [period, setPeriod] = useState('thisMonth');
-  const [data, setData] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  const [fetchedData, setFetchedData] = useState<any>(null);
+  const [fetching, setFetching] = useState(!initialData);
   const [showDetails, setShowDetails] = useState(false);
 
+  const useInitial = Boolean(initialData && period === 'thisMonth');
+  const data = useInitial ? initialData : fetchedData;
+  const loading = useInitial ? false : fetching;
+
   useEffect(() => {
+    if (useInitial) return;
     let active = true;
     void getDashboardAnalytics(period)
       .then((result) => {
-        if (active && result.success) setData(result);
+        if (active && result.success) setFetchedData(result);
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (active) setFetching(false);
       });
     return () => {
       active = false;
     };
-  }, [period]);
+  }, [period, useInitial]);
 
   const selectPeriod = (nextPeriod: string) => {
     if (nextPeriod === period) return;
-    setLoading(true);
+    if (!(initialData && nextPeriod === 'thisMonth')) {
+      setFetching(true);
+    }
     setPeriod(nextPeriod);
   };
 

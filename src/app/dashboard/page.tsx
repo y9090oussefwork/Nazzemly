@@ -16,17 +16,16 @@ import {
   Settings2,
   X,
 } from 'lucide-react';
-import { getCurrentUser } from '@/app/actions/auth';
 import {
   addCustomer,
   addSubscription,
   getCustomers,
-  getDashboardStats,
   getServices,
-  getSubscriptions,
 } from '@/app/actions/merchant';
-import { approvePayment, getPendingPayments, rejectPayment } from '@/app/actions/payments';
-import { getCRMWorkspace } from '@/app/actions/crm';
+import { approvePayment, rejectPayment } from '@/app/actions/payments';
+import { getDashboardHomeBundle } from '@/app/actions/dashboard-bundles';
+import { invalidateClientCache, readClientCache, writeClientCache } from '@/lib/client-cache';
+import { useDashboardUser } from './dashboard-shell';
 import AnalyticsDashboard from './analytics-dashboard';
 import TodayControlCenter from './today-control-center';
 
@@ -49,6 +48,8 @@ const prefetchedReceiptIds = new Set<string>();
 function DashboardWorkspace() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const dashboardUser = useDashboardUser();
+  const cacheKey = `${dashboardUser?.tenantId || 'tenant'}:home`;
   const [screen, setScreen] = useState<Screen>('today');
   const [modal, setModal] = useState<Modal>(null);
   const [receiptPayment, setReceiptPayment] = useState<any | null>(null);
@@ -62,12 +63,16 @@ function DashboardWorkspace() {
   const [notice, setNotice] = useState('');
   const [search, setSearch] = useState('');
   const [isPending, startTransition] = useTransition();
-  const [stats, setStats] = useState<any>(null);
+  const [currency, setCurrency] = useState(dashboardUser?.currency || 'EGP');
+  const [analyticsData, setAnalyticsData] = useState<any>(null);
+  const [attentionItems, setAttentionItems] = useState<any[] | undefined>(undefined);
+  const [notificationItems, setNotificationItems] = useState<any[] | undefined>(undefined);
   const [customers, setCustomers] = useState<any[]>([]);
   const [services, setServices] = useState<any[]>([]);
-  const [subscriptions, setSubscriptions] = useState<any[]>([]);
+  const [customersLoaded, setCustomersLoaded] = useState(false);
+  const [recentSubscriptions, setRecentSubscriptions] = useState<any[]>([]);
   const [payments, setPayments] = useState<any[]>([]);
-  const [workspace, setWorkspace] = useState<any>(null);
+  const [openTasks, setOpenTasks] = useState<any[]>([]);
   const [customerForm, setCustomerForm] = useState({ name: '', phone: '', company: '', notes: '' });
   const [subscriptionForm, setSubscriptionForm] = useState(initialSubscriptionForm);
 
@@ -102,40 +107,63 @@ function DashboardWorkspace() {
     }
   }, [searchParams]);
 
-  const refresh = async () => {
-    setLoading(true);
-    const results = await Promise.all([
-      getCurrentUser(),
-      getDashboardStats(),
-      getCustomers({ pageSize: 100 }),
-      getServices(),
-      getSubscriptions(),
-      getPendingPayments(),
-      getCRMWorkspace(),
-    ]);
-    if (!results[0]) {
-      router.replace('/login');
-      return;
+  const applyBundle = (bundle: any) => {
+    if (bundle.currency) setCurrency(bundle.currency);
+    setAnalyticsData(bundle.analytics ?? null);
+    setAttentionItems(bundle.attention ?? []);
+    setNotificationItems(bundle.notifications ?? []);
+    setPayments(bundle.payments ?? []);
+    setRecentSubscriptions(bundle.recentSubscriptions ?? []);
+    setOpenTasks(bundle.openTasks ?? []);
+  };
+
+  const fetchHomeBundle = async (silent = false) => {
+    if (!silent) setLoading(true);
+    const bundle = await getDashboardHomeBundle('thisMonth');
+    if (bundle.success) {
+      applyBundle(bundle);
+      writeClientCache(cacheKey, bundle);
+      setNotice('');
+    } else if (bundle.error) {
+      setNotice(bundle.error);
     }
-    if (results[1].success) setStats(results[1].stats);
-    if (results[2].success) setCustomers(results[2].customers);
-    if (results[3].success) setServices(results[3].services);
-    if (results[4].success) setSubscriptions(results[4].subscriptions);
-    if (results[5].success) setPayments(results[5].requests);
-    if (results[6].success) setWorkspace(results[6]);
-    const failed = results.slice(1).find((result: any) => !result.success) as any;
-    setNotice(failed?.error || '');
     setLoading(false);
   };
 
-  useEffect(() => {
-    void refresh();
-  }, []);
+  const refresh = async () => {
+    invalidateClientCache(cacheKey);
+    await fetchHomeBundle(false);
+  };
 
-  const openTasks = useMemo(
-    () => (workspace?.tasks || []).filter((item: any) => item.status !== 'done' && item.status !== 'cancelled'),
-    [workspace],
-  );
+  const ensurePickerData = async () => {
+    if (customersLoaded && services.length) return { customersList: customers, servicesList: services };
+    const [custRes, srvRes] = await Promise.all([getCustomers({ pageSize: 100 }), getServices()]);
+    const nextCustomers = custRes.success ? custRes.customers : customers;
+    const nextServices = srvRes.success ? srvRes.services : services;
+    if (custRes.success) {
+      setCustomers(nextCustomers);
+      setCustomersLoaded(true);
+    }
+    if (srvRes.success) setServices(nextServices);
+    return { customersList: nextCustomers, servicesList: nextServices };
+  };
+
+  useEffect(() => {
+    const cached = readClientCache<any>(cacheKey);
+    if (cached) {
+      applyBundle(cached.data);
+      setLoading(false);
+      if (cached.isFresh) return;
+    }
+    void fetchHomeBundle(Boolean(cached));
+  }, [cacheKey]);
+
+  useEffect(() => {
+    if (screen === 'customers' && !customersLoaded) {
+      void ensurePickerData();
+    }
+  }, [screen, customersLoaded]);
+
   const visibleCustomers = useMemo(
     () =>
       customers.filter((item) => {
@@ -149,7 +177,6 @@ function DashboardWorkspace() {
       }),
     [customers, search],
   );
-  const recentSubscriptions = useMemo(() => subscriptions.slice(0, 7), [subscriptions]);
 
   const selectedService = useMemo(
     () => services.find((item) => item.id === subscriptionForm.serviceId),
@@ -177,6 +204,7 @@ function DashboardWorkspace() {
       if (result.success) {
         setNotice('تمت إضافة العميل بنجاح.');
         setCustomerForm({ name: '', phone: '', company: '', notes: '' });
+        setCustomersLoaded(false);
         setModal(null);
         await refresh();
       } else {
@@ -250,23 +278,25 @@ function DashboardWorkspace() {
   };
 
   const startSubscription = (customerId = '') => {
-    const service = services[0];
-    const plan =
-      service?.plans?.find((item: any) => !item.trackInventory || item.stockQuantity > 0) ||
-      service?.plans?.[0];
-    setSubscriptionForm({
-      customerId: customerId || customers[0]?.id || '',
-      serviceId: service?.id || '',
-      servicePlanId: plan?.id || '',
-      startDate: todayDate(),
-      discountType: 'none',
-      discountValue: '',
-    });
     setModal('subscription');
+    void ensurePickerData().then(({ customersList, servicesList }) => {
+      const service = servicesList[0];
+      const plan =
+        service?.plans?.find((item: any) => !item.trackInventory || item.stockQuantity > 0) ||
+        service?.plans?.[0];
+      setSubscriptionForm({
+        customerId: customerId || customersList[0]?.id || '',
+        serviceId: service?.id || '',
+        servicePlanId: plan?.id || '',
+        startDate: todayDate(),
+        discountType: 'none',
+        discountValue: '',
+      });
+    });
   };
 
   const formatMoney = (value: number) =>
-    `${Number(value || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${stats?.currency || 'EGP'}`;
+    `${Number(value || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency || 'EGP'}`;
 
   const subscriptionStatusBadge = (sub: any) => {
     const now = new Date();
@@ -388,8 +418,11 @@ function DashboardWorkspace() {
       {/* ==================== TODAY SCREEN (Graphite Ledger) ==================== */}
       {screen === 'today' ? (
         <div className="space-y-6">
-          <AnalyticsDashboard />
-          <TodayControlCenter />
+          <AnalyticsDashboard initialData={analyticsData} />
+          <TodayControlCenter
+            initialAttention={attentionItems}
+            initialNotifications={notificationItems}
+          />
 
           {/* Asymmetric Bottom Operational Split: Subscriptions Table + Open Tasks */}
           <div className="grid gap-5 xl:grid-cols-[minmax(0,1.55fr)_minmax(19rem,0.85fr)]">

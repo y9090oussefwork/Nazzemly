@@ -18,14 +18,16 @@ import {
   Sparkles,
 } from 'lucide-react';
 import {
-  getCatalog,
-  getServiceInterests,
   saveCatalogService,
   saveServiceCategory,
   saveServicePlan,
   setCatalogItemState,
   updateServiceInterest,
 } from '@/app/actions/catalog-actions';
+import type { getCatalog, getServiceInterests } from '@/app/actions/catalog-actions';
+import { getServicesPageBundle } from '@/app/actions/dashboard-bundles';
+import { useDashboardUser } from '@/app/dashboard/dashboard-shell';
+import { readClientCache, writeClientCache } from '@/lib/client-cache';
 import HelpTip from '@/app/dashboard/help-tip';
 import FulfillmentManager from './fulfillment-manager';
 
@@ -323,24 +325,38 @@ function ServiceCard({ service, categories, refresh, setNotice, currency, isFocu
 export default function ServicesPage() {
   const searchParams = useSearchParams();
   const focusedServiceId = searchParams.get('serviceId');
+  const currentUser = useDashboardUser();
+  const cacheKey = `services:${currentUser?.tenantId || 'default'}`;
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [interests, setInterests] = useState<Interest[]>([]);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState('');
   const [isPending, startTransition] = useTransition();
 
-  const refresh = async () => {
+  const refresh = async (silent = false) => {
+    if (!silent && !catalog) setLoading(true);
     try {
-      const [catalogData, interestData] = await Promise.all([getCatalog(), getServiceInterests()]);
-      setCatalog(catalogData);
-      setInterests(interestData);
+      const bundle = await getServicesPageBundle();
+      writeClientCache(cacheKey, bundle);
+      setCatalog(bundle.catalogData);
+      setInterests(bundle.interestData);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'تعذر تحميل الخدمات.');
     } finally {
       setLoading(false);
     }
   };
-  useEffect(() => { void refresh(); }, []);
+  useEffect(() => {
+    const cached = readClientCache<Awaited<ReturnType<typeof getServicesPageBundle>>>(cacheKey);
+    if (cached) {
+      setCatalog(cached.data.catalogData);
+      setInterests(cached.data.interestData);
+      setLoading(false);
+      if (cached.isFresh) return;
+    }
+    void refresh(Boolean(cached));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cacheKey]);
 
   const allServices = catalog ? [...catalog.categories.flatMap((category) => category.services), ...catalog.uncategorizedServices] : [];
   const stockAlerts = allServices.flatMap((service) => service.plans).filter((plan) => plan.trackInventory && plan.stockQuantity === 0).length;

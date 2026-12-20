@@ -6,7 +6,7 @@ import { CalendarDays, PauseCircle, RefreshCw, RotateCcw, Search, X } from 'luci
 import { deleteSubscription, extendSubscription, getSubscriptions, renewSubscription } from '@/app/actions/merchant';
 import { cancelStandaloneSubscriptionAndRefund } from '@/app/actions/refunds';
 
-type Subscription = {
+export type Subscription = {
   id: string;
   orderNo: string;
   status: string;
@@ -36,26 +36,46 @@ const effectiveStatus = (item: Subscription) => {
 };
 const isExpiringSoon = (item: Subscription) => effectiveStatus(item) === 'expiring_soon';
 
-export default function SubscriptionWorkspace() {
-  const [items, setItems] = useState<Subscription[]>([]);
+export default function SubscriptionWorkspace({
+  initialItems,
+  parentLoading,
+}: {
+  initialItems?: Subscription[] | null;
+  parentLoading?: boolean;
+} = {}) {
+  const [localItems, setLocalItems] = useState<Subscription[] | null>(null);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<SubscriptionFilter>('all');
-  const [loading, setLoading] = useState(true);
+  const [fetching, setFetching] = useState(false);
   const [notice, setNotice] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [extraDays, setExtraDays] = useState('');
   const [notes, setNotes] = useState('');
   const [isPending, startTransition] = useTransition();
 
+  const items = useMemo(() => localItems ?? initialItems ?? [], [localItems, initialItems]);
+  const loading = localItems === null && initialItems == null ? Boolean(parentLoading || fetching) : fetching;
+
   const refresh = async () => {
-    setLoading(true);
+    setFetching(true);
     const result = await getSubscriptions();
-    if (result.success) setItems(result.subscriptions as unknown as Subscription[]);
+    if (result.success) setLocalItems(result.subscriptions as unknown as Subscription[]);
     else setNotice(result.error || 'تعذر تحميل الاشتراكات.');
-    setLoading(false);
+    setFetching(false);
   };
 
-  useEffect(() => { void refresh(); }, []);
+  useEffect(() => {
+    if (initialItems != null || parentLoading) return;
+    let active = true;
+    void getSubscriptions().then((result) => {
+      if (!active) return;
+      if (result.success) setLocalItems(result.subscriptions as unknown as Subscription[]);
+      else setNotice(result.error || 'تعذر تحميل الاشتراكات.');
+    });
+    return () => {
+      active = false;
+    };
+  }, [initialItems, parentLoading]);
 
   const filteredItems = useMemo(() => items.filter((item) => {
     const status = effectiveStatus(item);
@@ -126,8 +146,8 @@ export default function SubscriptionWorkspace() {
 
   const renew = () => {
     if (!selected || !window.confirm(`تجديد ${selected.service.name} بنفس الخطة؟ سيُنشأ سجل تجديد جديد.`)) return;
-    const startAt = new Date(Math.max(Date.now(), new Date(selected.endDate).getTime()));
     startTransition(async () => {
+      const startAt = new Date(Math.max(new Date().getTime(), new Date(selected.endDate).getTime()));
       const result = await renewSubscription(selected.id, { startDate: startAt.toISOString().slice(0, 10) });
       setNotice(result.success ? 'تم التجديد وأنشئ اشتراك جديد.' : result.error || 'تعذر تجديد الاشتراك.');
       if (result.success) { setSelectedId(null); await refresh(); }

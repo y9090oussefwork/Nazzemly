@@ -4,9 +4,11 @@
 import Link from 'next/link';
 import { FormEvent, useEffect, useState, useTransition } from 'react';
 import { AlertCircle, Bot, CheckCircle2, Circle, ExternalLink, Info, Megaphone, RefreshCw, Settings2, ShieldCheck } from 'lucide-react';
-import { checkBotHealth, getSettings, saveBotSettings } from '@/app/actions/merchant';
-import { getBotControlCenter } from '@/app/actions/bot-admin';
-import { getMerchantProfile, saveMarketingChannel } from '@/app/actions/merchant-profile';
+import { checkBotHealth, saveBotSettings } from '@/app/actions/merchant';
+import { saveMarketingChannel } from '@/app/actions/merchant-profile';
+import { getBotPageBundle } from '@/app/actions/dashboard-bundles';
+import { useDashboardUser } from '@/app/dashboard/dashboard-shell';
+import { readClientCache, writeClientCache } from '@/lib/client-cache';
 import HelpTip from '@/app/dashboard/help-tip';
 
 type Notice = { text: string; tone: 'success' | 'warning' | 'error' | 'info' } | null;
@@ -27,6 +29,8 @@ function friendlyMessage(message?: string | null) {
 }
 
 export default function BotSetupPage() {
+  const currentUser = useDashboardUser();
+  const cacheKey = `bot:${currentUser?.tenantId || 'default'}`;
   const [isPending, startTransition] = useTransition();
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<Notice>(null);
@@ -35,8 +39,8 @@ export default function BotSetupPage() {
   const [botForm, setBotForm] = useState({ botToken: '', welcomeMsg: 'مرحباً بك في متجرنا 👋', supportMessage: 'اختر طريقة التواصل المناسبة وسيرد عليك فريق المتجر.', isActive: true });
   const [channel, setChannel] = useState({ channelChatId: '', channelUrl: '', requireChannelJoin: false, autoPostServices: false, autoPostRestocks: false });
 
-  const refresh = async () => {
-    const [settingsResult, centerResult, profile] = await Promise.all([getSettings(), getBotControlCenter(), getMerchantProfile()]);
+  const applyBundle = (bundle: Awaited<ReturnType<typeof getBotPageBundle>>) => {
+    const { settingsResult, centerResult, profile } = bundle;
     if (settingsResult.success) {
       const currentBot = settingsResult.tenant?.botSettings;
       setSettings(settingsResult.tenant);
@@ -50,9 +54,25 @@ export default function BotSetupPage() {
       autoPostServices: profile.botSettings?.autoPostServices || false,
       autoPostRestocks: profile.botSettings?.autoPostRestocks || false,
     });
+  };
+
+  const refresh = async (silent = false) => {
+    if (!silent && !settings) setLoading(true);
+    const bundle = await getBotPageBundle();
+    writeClientCache(cacheKey, bundle);
+    applyBundle(bundle);
     setLoading(false);
   };
-  useEffect(() => { void refresh(); }, []);
+  useEffect(() => {
+    const cached = readClientCache<Awaited<ReturnType<typeof getBotPageBundle>>>(cacheKey);
+    if (cached) {
+      applyBundle(cached.data);
+      setLoading(false);
+      if (cached.isFresh) return;
+    }
+    void refresh(Boolean(cached));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cacheKey]);
 
   const bot = settings?.botSettings;
   const connected = bot?.connectionStatus === 'connected';

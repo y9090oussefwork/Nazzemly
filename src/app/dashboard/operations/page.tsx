@@ -2,18 +2,18 @@
 'use client';
 
 import { FormEvent, Suspense, useEffect, useState, useTransition } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
-import { getCurrentUser } from '@/app/actions/auth';
-import { getCustomers } from '@/app/actions/merchant';
-import { deleteDeal, deleteTask, getCRMWorkspace, saveDeal, saveTask } from '@/app/actions/crm';
-import { createTeamMember, getTeamMembers } from '@/app/actions/team';
+import { useSearchParams } from 'next/navigation';
+import { deleteDeal, deleteTask, saveDeal, saveTask } from '@/app/actions/crm';
+import { createTeamMember } from '@/app/actions/team';
 import { TEAM_PERMISSIONS } from '@/lib/team-permissions';
-import { deleteBotAutomation, getBotControlCenter, queueBroadcast, rotateSmsWebhookSecret, saveBotAutomation, saveBotPaymentMenu } from '@/app/actions/bot-admin';
+import { deleteBotAutomation, queueBroadcast, rotateSmsWebhookSecret, saveBotAutomation, saveBotPaymentMenu } from '@/app/actions/bot-admin';
+import { getOperationsPageBundle } from '@/app/actions/dashboard-bundles';
+import { readClientCache, writeClientCache } from '@/lib/client-cache';
+import { useDashboardUser } from '../dashboard-shell';
 
 type Tab = 'crm' | 'team' | 'bot';
 
 function OperationsWorkspace() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const [tab, setTab] = useState<Tab>('crm');
 
@@ -38,23 +38,39 @@ function OperationsWorkspace() {
   const [smsSecret, setSmsSecret] = useState('');
   const [smsWebhookUrl, setSmsWebhookUrl] = useState('');
 
-  const refresh = async () => {
-    setLoading(true);
-    const results = await Promise.all([getCurrentUser(), getCRMWorkspace(), getTeamMembers(), getCustomers(), getBotControlCenter()]);
-    if (!results[0]) {
-      router.replace('/login');
-      return;
-    }
-    if (results[1].success) setCrm(results[1]);
-    if (results[2].success) setMembers(results[2].members);
-    if (results[3].success) setCustomers(results[3].customers);
-    if (results[4].success) setBot(results[4]);
-    const failed = results.slice(1).find((item: any) => !item.success) as any;
+  const dashboardUser = useDashboardUser();
+  const cacheKey = `${dashboardUser?.tenantId || 'tenant'}:operations`;
+
+  const applyBundle = (bundle: any) => {
+    if (bundle.crmRes?.success) setCrm(bundle.crmRes);
+    if (bundle.teamRes?.success) setMembers(bundle.teamRes.members);
+    if (bundle.customersRes?.success) setCustomers(bundle.customersRes.customers);
+    if (bundle.botRes?.success) setBot(bundle.botRes);
+    const failed = [bundle.crmRes, bundle.teamRes, bundle.customersRes, bundle.botRes].find((item: any) => item && !item.success) as any;
     if (failed?.error) setNotice(failed.error);
+  };
+
+  const fetchOperations = async (silent = false) => {
+    if (!silent) setLoading(true);
+    const bundle = await getOperationsPageBundle();
+    applyBundle(bundle);
+    writeClientCache(cacheKey, bundle);
     setLoading(false);
   };
 
-  useEffect(() => { void refresh(); }, []);
+  const refresh = async () => {
+    await fetchOperations(false);
+  };
+
+  useEffect(() => {
+    const cached = readClientCache<any>(cacheKey);
+    if (cached) {
+      applyBundle(cached.data);
+      setLoading(false);
+      if (cached.isFresh) return;
+    }
+    void fetchOperations(Boolean(cached));
+  }, [cacheKey]);
 
   const submit = (event: FormEvent, action: () => Promise<any>) => {
     event.preventDefault();
