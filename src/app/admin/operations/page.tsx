@@ -89,11 +89,11 @@ export default function OwnerOperationsPage() {
         <PlanEditorSection plans={plans} onChanged={refresh} onNotify={notify} />
 
         {/* Audit Logs */}
-        <section className="rounded-xl border border-white/10 bg-[#0b1612] p-5">
-          <div className="flex flex-col gap-3 border-b border-white/10 pb-4 sm:flex-row sm:items-center sm:justify-between">
+        <section className="rounded-xl border border-[var(--gl-border)] bg-[var(--gl-surface)] p-5">
+          <div className="flex flex-col gap-3 border-b border-[var(--gl-border)] pb-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h2 className="flex items-center gap-2 text-base font-black text-white">
-                <ScrollText className="h-5 w-5 text-emerald-300" />
+                <ScrollText className="h-5 w-5 text-[var(--gl-success-fg)]" />
                 سجل التدقيق على مستوى المنصة
               </h2>
               <p className="mt-0.5 text-xs text-zinc-400">
@@ -106,12 +106,12 @@ export default function OwnerOperationsPage() {
                 value={logSearch}
                 onChange={(e) => setLogSearch(e.target.value)}
                 placeholder="فلترة بالحدث، المتجر، أو المستخدم..."
-                className="min-h-10 w-full rounded-lg border border-white/10 bg-[#07110e] pr-9 pl-3 text-xs font-bold text-white outline-none focus:border-emerald-400"
+                className="min-h-10 w-full rounded-lg border border-[var(--gl-border)] bg-[var(--gl-bg)] pr-9 pl-3 text-xs font-bold text-white outline-none focus:border-[var(--gl-ink)]"
               />
             </label>
           </div>
 
-          <div className="mt-4 divide-y divide-white/8">
+          <div className="mt-4 divide-y divide-[var(--gl-border)]">
             {filteredLogs.slice(0, 80).map((log) => (
               <article
                 key={log.id}
@@ -128,10 +128,10 @@ export default function OwnerOperationsPage() {
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="rounded bg-white/[0.05] px-2 py-0.5 font-mono text-[10px] text-zinc-300">
+                  <span className="rounded bg-[var(--gl-subtle)] px-2 py-0.5 font-mono text-[10px] text-zinc-300">
                     {log.action}
                   </span>
-                  <span className="rounded border border-white/10 px-2 py-0.5 text-[10px] font-bold text-zinc-400">
+                  <span className="rounded border border-[var(--gl-border)] px-2 py-0.5 text-[10px] font-bold text-zinc-400">
                     {log.entityType}
                   </span>
                 </div>

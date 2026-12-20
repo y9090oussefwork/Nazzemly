@@ -3,6 +3,31 @@
 :root {
   --background: oklch(13.2% 0.005 260);
   --foreground: oklch(95.5% 0.003 260);
+  --gl-bg: oklch(13.2% 0.005 260);
+  --gl-surface: oklch(16.6% 0.006 260);
+  --gl-subtle: oklch(20.2% 0.007 260);
+  --gl-border: oklch(26.5% 0.008 260);
+  --gl-ink: oklch(95.5% 0.003 260);
+  --gl-muted: oklch(67% 0.008 260);
+  --gl-accent: oklch(95% 0.004 260);
+  --gl-accent-ink: oklch(14% 0.006 260);
+  --gl-accent-soft: oklch(22.5% 0.008 260);
+  --gl-success-bg: oklch(22% 0.028 158);
+  --gl-success-fg: oklch(78% 0.095 158);
+  --gl-success-dot: oklch(70% 0.11 158);
+  --gl-warn-bg: oklch(23% 0.038 80);
+  --gl-warn-fg: oklch(82% 0.10 82);
+  --gl-warn-dot: oklch(76% 0.12 80);
+  --gl-danger-bg: oklch(22.5% 0.04 22);
+  --gl-danger-fg: oklch(80% 0.11 22);
+  --gl-danger-dot: oklch(68% 0.15 22);
+  --gl-info-bg: oklch(22.5% 0.038 255);
+  --gl-info-fg: oklch(80% 0.09 255);
+  --gl-info-dot: oklch(70% 0.12 255);
+  --gl-chart-grid: oklch(25% 0.007 260);
+  --gl-chart-tick: oklch(62% 0.008 260);
+  --gl-chart-rev: oklch(84% 0.015 260);
+  --gl-chart-exp: oklch(66% 0.13 22);
 }
 
 @theme inline {
@@ -39,43 +64,19 @@ body {
 }
 
 /* ==========================================================================
-   Graphite Ledger — Merchant Dashboard Theme Tokens (Dark & Light OKLCH)
-   Restrained neutral graphite surfaces with semantic-only status accents.
+   Graphite Ledger — Unified App Shell Tokens (Merchant + Owner Admin)
+   Supports seamless Dark & Light modes with restrained OKLCH neutrals.
    ========================================================================== */
-.dashboard-shell {
-  --gl-bg: oklch(13.2% 0.005 260);
-  --gl-surface: oklch(16.6% 0.006 260);
-  --gl-subtle: oklch(20.2% 0.007 260);
-  --gl-border: oklch(26.5% 0.008 260);
-  --gl-ink: oklch(95.5% 0.003 260);
-  --gl-muted: oklch(67% 0.008 260);
-  --gl-accent: oklch(95% 0.004 260);
-  --gl-accent-ink: oklch(14% 0.006 260);
-  --gl-accent-soft: oklch(22.5% 0.008 260);
-  --gl-success-bg: oklch(22% 0.028 158);
-  --gl-success-fg: oklch(78% 0.095 158);
-  --gl-success-dot: oklch(70% 0.11 158);
-  --gl-warn-bg: oklch(23% 0.038 80);
-  --gl-warn-fg: oklch(82% 0.10 82);
-  --gl-warn-dot: oklch(76% 0.12 80);
-  --gl-danger-bg: oklch(22.5% 0.04 22);
-  --gl-danger-fg: oklch(80% 0.11 22);
-  --gl-danger-dot: oklch(68% 0.15 22);
-  --gl-info-bg: oklch(22.5% 0.038 255);
-  --gl-info-fg: oklch(80% 0.09 255);
-  --gl-info-dot: oklch(70% 0.12 255);
-  --gl-chart-grid: oklch(25% 0.007 260);
-  --gl-chart-tick: oklch(62% 0.008 260);
-  --gl-chart-rev: oklch(84% 0.015 260);
-  --gl-chart-exp: oklch(66% 0.13 22);
-
+.dashboard-shell,
+.admin-shell {
   color-scheme: dark;
   background-color: var(--gl-bg);
   color: var(--gl-ink);
   transition: background-color 180ms ease, color 180ms ease;
 }
 
-.dashboard-shell[data-dashboard-theme="light"] {
+.dashboard-shell[data-dashboard-theme="light"],
+.admin-shell[data-dashboard-theme="light"] {
   --gl-bg: oklch(97.4% 0.003 260);
   --gl-surface: oklch(99.6% 0.002 260);
   --gl-subtle: oklch(94.8% 0.005 260);
@@ -102,7 +103,7 @@ body {
   --gl-chart-rev: oklch(26% 0.014 260);
   --gl-chart-exp: oklch(56% 0.16 22);
 
-  /* Remap Tailwind zinc scale inside light dashboard so all subpages adapt cleanly */
+  /* Remap Tailwind zinc scale inside Light mode so every subpage adapts cleanly */
   --color-zinc-950: oklch(97.4% 0.003 260);
   --color-zinc-900: oklch(99.6% 0.002 260);
   --color-zinc-800: oklch(89% 0.006 260);
@@ -117,62 +118,106 @@ body {
   color-scheme: light;
 }
 
-/* Light-mode text contrast calibration for legacy subpages using text-white / pastel tints */
-.dashboard-shell[data-dashboard-theme="light"] .text-white:not(.gl-keep-white) {
+/* ==========================================================================
+   Graphite Ledger Unification Layer for ALL Merchant Subpages (/dashboard/*)
+   Replaces excessive neon green CTAs & bulky 3xl cards with restrained
+   monochrome high-contrast buttons and crisp 1px hairlines across every tab.
+   ========================================================================== */
+.dashboard-shell :where(button, a):where(.bg-emerald-500, .bg-emerald-400, .bg-emerald-600) {
+  background-color: var(--gl-accent) !important;
+  color: var(--gl-accent-ink) !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+.dashboard-shell :where(button, a):where(.bg-emerald-500, .bg-emerald-400, .bg-emerald-600):hover {
+  opacity: 0.9;
+}
+
+.dashboard-shell :where(.rounded-3xl) {
+  border-radius: 0.75rem;
+}
+
+.dashboard-shell :where(.bg-zinc-900\/35, .bg-zinc-900\/40, .bg-zinc-900\/50, .bg-zinc-900\/60, .bg-zinc-900\/70, .bg-zinc-900\/80) {
+  background-color: var(--gl-surface);
+  box-shadow: none;
+}
+
+.dashboard-shell :where(.bg-zinc-950\/50, .bg-zinc-950\/55, .bg-zinc-950\/60, .bg-zinc-950\/70) {
+  background-color: var(--gl-bg);
+}
+
+.dashboard-shell :where(.border-emerald-500\/20, .border-emerald-500\/25, .border-emerald-500\/30, .border-emerald-500\/40, .border-emerald-900\/50) {
+  border-color: var(--gl-border);
+}
+
+.dashboard-shell :where(.bg-emerald-500\/5, .bg-emerald-950\/20, .bg-emerald-950\/30) {
+  background-color: var(--gl-subtle);
+}
+
+.dashboard-shell .text-emerald-400,
+.dashboard-shell .text-emerald-300,
+.dashboard-shell .text-emerald-200 {
+  color: var(--gl-success-fg);
+}
+
+.dashboard-shell .text-emerald-50 {
   color: var(--gl-ink);
 }
 
-.dashboard-shell[data-dashboard-theme="light"] :where(.bg-emerald-500, .bg-emerald-600, .bg-rose-500, .bg-red-500, .bg-red-600).text-white {
-  color: oklch(99% 0.002 260);
+/* Light-mode text contrast calibration across merchant & admin shells */
+.dashboard-shell[data-dashboard-theme="light"] .text-white:not(.gl-keep-white),
+.admin-shell[data-dashboard-theme="light"] .text-white:not(.gl-keep-white) {
+  color: var(--gl-ink);
 }
 
-.dashboard-shell[data-dashboard-theme="light"] .text-emerald-200,
-.dashboard-shell[data-dashboard-theme="light"] .text-emerald-300,
-.dashboard-shell[data-dashboard-theme="light"] .text-emerald-400 {
-  color: oklch(39% 0.11 158);
+.dashboard-shell[data-dashboard-theme="light"] :where(.bg-rose-500, .bg-red-500, .bg-red-600).text-white,
+.admin-shell[data-dashboard-theme="light"] :where(.bg-rose-500, .bg-red-500, .bg-red-600).text-white {
+  color: oklch(99% 0.002 260);
 }
 
 .dashboard-shell[data-dashboard-theme="light"] .text-amber-100,
 .dashboard-shell[data-dashboard-theme="light"] .text-amber-200,
-.dashboard-shell[data-dashboard-theme="light"] .text-amber-300 {
-  color: oklch(44% 0.11 72);
+.dashboard-shell[data-dashboard-theme="light"] .text-amber-300,
+.admin-shell[data-dashboard-theme="light"] .text-amber-100,
+.admin-shell[data-dashboard-theme="light"] .text-amber-200,
+.admin-shell[data-dashboard-theme="light"] .text-amber-300 {
+  color: var(--gl-warn-fg);
 }
 
 .dashboard-shell[data-dashboard-theme="light"] .text-rose-100,
 .dashboard-shell[data-dashboard-theme="light"] .text-rose-200,
 .dashboard-shell[data-dashboard-theme="light"] .text-rose-300,
 .dashboard-shell[data-dashboard-theme="light"] .text-red-300,
-.dashboard-shell[data-dashboard-theme="light"] .text-red-400 {
-  color: oklch(45% 0.15 22);
+.dashboard-shell[data-dashboard-theme="light"] .text-red-400,
+.admin-shell[data-dashboard-theme="light"] .text-rose-100,
+.admin-shell[data-dashboard-theme="light"] .text-rose-200,
+.admin-shell[data-dashboard-theme="light"] .text-rose-300 {
+  color: var(--gl-danger-fg);
 }
 
 .dashboard-shell[data-dashboard-theme="light"] .text-sky-100,
 .dashboard-shell[data-dashboard-theme="light"] .text-sky-200,
 .dashboard-shell[data-dashboard-theme="light"] .text-sky-300 {
-  color: oklch(42% 0.13 245);
+  color: var(--gl-info-fg);
 }
 
-.dashboard-shell[data-dashboard-theme="light"] .text-emerald-50 {
-  color: var(--gl-ink);
-}
-
-.dashboard-shell[data-dashboard-theme="light"] .bg-emerald-950\/20 {
-  background-color: var(--gl-subtle);
-  border-color: var(--gl-border);
-}
-
-.dashboard-shell :where(input, select, textarea) {
+.dashboard-shell :where(input, select, textarea),
+.admin-shell :where(input, select, textarea) {
   color: var(--gl-ink);
   font-weight: 600;
 }
 
-.dashboard-shell :where(input, select, textarea)::placeholder {
+.dashboard-shell :where(input, select, textarea)::placeholder,
+.admin-shell :where(input, select, textarea)::placeholder {
   color: var(--gl-muted);
   opacity: 0.9;
 }
 
 .dashboard-shell :where(input, select, textarea):focus-visible,
-.dashboard-shell :where(button, a):focus-visible {
+.dashboard-shell :where(button, a):focus-visible,
+.admin-shell :where(input, select, textarea):focus-visible,
+.admin-shell :where(button, a):focus-visible {
   outline: 2px solid var(--gl-accent);
   outline-offset: 2px;
 }
@@ -182,23 +227,20 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* هوية الصفحات العامة فقط */
+/* Public Site & Auth (Graphite Ledger Dark) */
 .public-shell {
   color-scheme: dark;
+  background-color: var(--gl-bg);
+  color: var(--gl-ink);
 }
 
 .public-shell ::selection {
-  background: #34d399;
-  color: #062116;
+  background: var(--gl-accent);
+  color: var(--gl-accent-ink);
 }
 
 .public-shell :where(a, button, input, summary) {
   -webkit-tap-highlight-color: transparent;
-}
-
-.public-shell :where(input)::selection {
-  background: #6ee7b7;
-  color: #062116;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -207,7 +249,10 @@ body {
   .public-shell *::after,
   .dashboard-shell *,
   .dashboard-shell *::before,
-  .dashboard-shell *::after {
+  .dashboard-shell *::after,
+  .admin-shell *,
+  .admin-shell *::before,
+  .admin-shell *::after {
     scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;

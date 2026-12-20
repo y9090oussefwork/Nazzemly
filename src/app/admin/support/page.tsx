@@ -118,22 +118,22 @@ export default function AdminSupportPage() {
     >
       <div className="space-y-5">
         <div className="grid gap-3 sm:grid-cols-3">
-          <div className="rounded-xl border border-white/10 bg-[#0b1612] p-4">
+          <div className="rounded-xl border border-[var(--gl-border)] bg-[var(--gl-surface)] p-4">
             <span className="text-xs font-bold text-zinc-400">إجمالي التذاكر</span>
             <b className="mt-2 block text-2xl font-black tabular-nums text-white">{tickets.length}</b>
           </div>
-          <div className="rounded-xl border border-white/10 bg-[#0b1612] p-4">
+          <div className="rounded-xl border border-[var(--gl-border)] bg-[var(--gl-surface)] p-4">
             <span className="text-xs font-bold text-zinc-400">مفتوحة</span>
             <b className="mt-2 block text-2xl font-black tabular-nums text-amber-300">{openCount}</b>
           </div>
-          <div className="rounded-xl border border-white/10 bg-[#0b1612] p-4">
+          <div className="rounded-xl border border-[var(--gl-border)] bg-[var(--gl-surface)] p-4">
             <span className="text-xs font-bold text-zinc-400">تحتاج ردك الآن</span>
-            <b className="mt-2 block text-2xl font-black tabular-nums text-emerald-300">{awaitingCount}</b>
+            <b className="mt-2 block text-2xl font-black tabular-nums text-[var(--gl-success-fg)]">{awaitingCount}</b>
           </div>
         </div>
 
         {/* Filter Bar */}
-        <div className="flex flex-wrap gap-1.5 rounded-xl border border-white/10 bg-[#0b1612] p-1 w-fit">
+        <div className="flex flex-wrap gap-1.5 rounded-xl border border-[var(--gl-border)] bg-[var(--gl-surface)] p-1 w-fit">
           {(
             [
               ['all', `الكل (${tickets.length})`],
@@ -147,7 +147,7 @@ export default function AdminSupportPage() {
               type="button"
               onClick={() => setFilter(key)}
               className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
-                filter === key ? 'bg-emerald-400 text-[#062116]' : 'text-zinc-300 hover:text-white'
+                filter === key ? 'bg-[var(--gl-accent)] text-[var(--gl-accent-ink)]' : 'text-zinc-300 hover:text-white'
               }`}
             >
               {label}
@@ -156,7 +156,7 @@ export default function AdminSupportPage() {
         </div>
 
         {loading ? (
-          <div className="rounded-xl border border-white/10 bg-[#0b1612] p-12 text-center text-xs text-zinc-400">
+          <div className="rounded-xl border border-[var(--gl-border)] bg-[var(--gl-surface)] p-12 text-center text-xs text-zinc-400">
             جارٍ تحميل تذاكر التجار…
           </div>
         ) : (
@@ -165,7 +165,7 @@ export default function AdminSupportPage() {
               <details
                 key={ticket.id}
                 open={ticket.lastReplyBy === 'merchant' && ticket.status !== 'closed'}
-                className="overflow-hidden rounded-xl border border-white/10 bg-[#0b1612] open:border-emerald-400/35"
+                className="overflow-hidden rounded-xl border border-[var(--gl-border)] bg-[var(--gl-surface)] open:border-[var(--gl-border)]"
               >
                 <summary className="flex cursor-pointer list-none flex-col gap-3 p-4 lg:flex-row lg:items-center lg:justify-between">
                   <div>
@@ -175,7 +175,7 @@ export default function AdminSupportPage() {
                         className={`rounded-md px-2 py-0.5 text-[10px] font-black ${
                           ticket.lastReplyBy === 'merchant' && ticket.status !== 'closed'
                             ? 'bg-amber-400/15 text-amber-200'
-                            : 'bg-white/[0.06] text-zinc-300'
+                            : 'bg-[var(--gl-subtle)] text-zinc-300'
                         }`}
                       >
                         {STATUS_LABELS[ticket.status] || ticket.status}
@@ -185,7 +185,7 @@ export default function AdminSupportPage() {
                       </span>
                     </div>
                     <p className="mt-1.5 flex items-center gap-2 text-xs text-zinc-400">
-                      <Store className="h-3.5 w-3.5 text-emerald-300" />
+                      <Store className="h-3.5 w-3.5 text-[var(--gl-success-fg)]" />
                       {ticket.tenant.storeName} · بواسطة {ticket.createdBy.fullName || ticket.createdBy.username}
                     </p>
                   </div>
@@ -194,15 +194,15 @@ export default function AdminSupportPage() {
                   </span>
                 </summary>
 
-                <div className="border-t border-white/10 p-4">
+                <div className="border-t border-[var(--gl-border)] p-4">
                   <div className="space-y-2.5">
                     {ticket.messages.map((message: any) => (
                       <div
                         key={message.id}
                         className={`max-w-[90%] rounded-xl p-3.5 text-xs leading-6 ${
                           message.senderType === 'platform'
-                            ? 'ml-auto border border-emerald-400/20 bg-emerald-400/10 text-emerald-50'
-                            : 'mr-auto border border-white/10 bg-[#07110e] text-zinc-100'
+                            ? 'ml-auto border border-[var(--gl-border)] bg-[var(--gl-subtle)] text-[var(--gl-ink)]'
+                            : 'mr-auto border border-[var(--gl-border)] bg-[var(--gl-bg)] text-zinc-100'
                         }`}
                       >
                         <p className="mb-1 text-[10px] font-black text-zinc-400">
@@ -221,14 +221,14 @@ export default function AdminSupportPage() {
                       onChange={(event) =>
                         setReplies((current) => ({ ...current, [ticket.id]: event.target.value }))
                       }
-                      className="w-full rounded-xl border border-white/10 bg-[#07110e] p-3 text-xs text-white outline-none focus:border-emerald-400"
+                      className="w-full rounded-xl border border-[var(--gl-border)] bg-[var(--gl-bg)] p-3 text-xs text-white outline-none focus:border-[var(--gl-ink)]"
                       placeholder="اكتب ردك للتاجر…"
                     />
                     <button
                       type="button"
                       disabled={isPending || !(replies[ticket.id] || '').trim()}
                       onClick={() => reply(ticket.id)}
-                      className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-400 px-5 py-3 text-xs font-black text-[#062116] hover:bg-emerald-300 disabled:opacity-50"
+                      className="inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--gl-accent)] px-5 py-3 text-xs font-extrabold text-[var(--gl-accent-ink)] hover:opacity-90 disabled:opacity-50"
                     >
                       <Send className="h-4 w-4" />
                       إرسال الرد
@@ -242,7 +242,7 @@ export default function AdminSupportPage() {
                         type="button"
                         disabled={isPending || ticket.status === status}
                         onClick={() => changeStatus(ticket.id, status)}
-                        className="rounded-lg border border-white/15 px-3 py-1.5 text-[11px] font-bold text-zinc-200 hover:bg-white/5 disabled:border-emerald-400/40 disabled:text-emerald-300"
+                        className="rounded-lg border border-[var(--gl-border)] px-3 py-1.5 text-[11px] font-bold text-zinc-200 hover:bg-[var(--gl-subtle)] disabled:border-[var(--gl-border)] disabled:text-[var(--gl-success-fg)]"
                       >
                         {STATUS_LABELS[status]}
                       </button>
@@ -253,7 +253,7 @@ export default function AdminSupportPage() {
             ))}
 
             {!filteredTickets.length ? (
-              <div className="rounded-xl border border-dashed border-white/15 bg-[#0b1612] p-12 text-center text-xs text-zinc-400">
+              <div className="rounded-xl border border-dashed border-[var(--gl-border)] bg-[var(--gl-surface)] p-12 text-center text-xs text-zinc-400">
                 <CheckCircle2 className="mx-auto mb-3 h-8 w-8 text-emerald-400" />
                 لا توجد تذاكر دعم في هذا القسم حالياً.
               </div>

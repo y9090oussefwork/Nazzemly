@@ -28,8 +28,11 @@ export default function ReferralRegistration({ referralCode }: { referralCode: s
       } else {
         const raw = localStorage.getItem(REFERRAL_STORAGE_KEY);
         const saved = raw ? JSON.parse(raw) : null;
-        if (saved && typeof saved.code === 'string' && Number(saved.expiresAt) > Date.now()) rememberedCode = normalizeReferralCode(saved.code);
-        else localStorage.removeItem(REFERRAL_STORAGE_KEY);
+        if (saved && typeof saved.code === 'string' && Number(saved.expiresAt) > Date.now()) {
+          rememberedCode = normalizeReferralCode(saved.code);
+        } else {
+          localStorage.removeItem(REFERRAL_STORAGE_KEY);
+        }
       }
     } catch {
       // Storage is only a convenience; server-side code still validates every referral.
@@ -46,28 +49,175 @@ export default function ReferralRegistration({ referralCode }: { referralCode: s
     startTransition(async () => {
       const result = await registerMerchantFromReferral(form);
       if (result.success) {
-        try { localStorage.removeItem(REFERRAL_STORAGE_KEY); } catch { /* no-op */ }
+        try {
+          localStorage.removeItem(REFERRAL_STORAGE_KEY);
+        } catch {
+          // no-op
+        }
         setNotice({ type: 'success', text: 'تم إنشاء متجرك التجريبي بنجاح. ابدأ الآن بتسجيل الدخول.' });
-      } else setNotice({ type: 'error', text: result.error || 'تعذر إنشاء المتجر. حاول مرة أخرى.' });
+      } else {
+        setNotice({ type: 'error', text: result.error || 'تعذر إنشاء المتجر. حاول مرة أخرى.' });
+      }
     });
   };
 
-  const referralNote = form.referralCode ? <div className="border border-emerald-200/15 bg-emerald-300/8 p-4"><div className="flex items-center gap-2 text-sm font-black text-emerald-100"><Ticket className="size-4" />تم حفظ دعوة صديق</div><p className="mt-2 text-xs font-semibold leading-6 text-emerald-100/70">سيُطبّق رمز الإحالة تلقائيًا عند إنشاء الحساب. خصم أول اشتراك مدفوع، إن كان متاحًا، تحدده إدارة المنصة.</p></div> : null;
+  const referralNote = form.referralCode ? (
+    <div className="rounded-xl border border-[var(--gl-border)] bg-[var(--gl-surface)] p-4">
+      <div className="flex items-center gap-2 text-sm font-extrabold text-[var(--gl-ink)]">
+        <Ticket className="size-4 text-[var(--gl-success-fg)]" />
+        تم حفظ دعوة صديق
+      </div>
+      <p className="mt-2 text-xs font-medium leading-6 text-[var(--gl-muted)]">
+        سيُطبّق رمز الإحالة تلقائيًا عند إنشاء الحساب. خصم أول اشتراك مدفوع، إن كان متاحًا، تحدده إدارة المنصة.
+      </p>
+    </div>
+  ) : null;
+
+  const fieldInput =
+    'min-h-12 w-full rounded-lg border border-[var(--gl-border)] bg-[var(--gl-bg)] px-4 pr-10 text-sm font-bold text-[var(--gl-ink)] outline-none transition placeholder:text-[var(--gl-muted)] focus:border-[var(--gl-ink)]';
 
   return (
     <AuthShell mode="register" referralNote={referralNote}>
-      <div className="flex items-start justify-between gap-4"><div><h1 className="text-3xl font-black tracking-[-0.035em] text-white">أنشئ حساب التاجر</h1><p className="mt-2 text-sm font-semibold leading-6 text-zinc-400">ستحصل على تجربة مجانية لمدة 14 يومًا فورًا.</p></div><Link href="/login" className="shrink-0 rounded-lg border border-zinc-700 px-3 py-2 text-xs font-black text-zinc-200 transition hover:border-emerald-300 hover:text-emerald-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-300">لدي حساب</Link></div>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-extrabold tracking-[-0.02em] text-[var(--gl-ink)]">أنشئ حساب التاجر</h1>
+          <p className="mt-2 text-sm font-medium leading-6 text-[var(--gl-muted)]">
+            ستحصل على تجربة مجانية لمدة 14 يومًا فورًا.
+          </p>
+        </div>
+        <Link
+          href="/login"
+          className="shrink-0 rounded-lg border border-[var(--gl-border)] bg-[var(--gl-bg)] px-3 py-2 text-xs font-bold text-[var(--gl-ink)] transition hover:bg-[var(--gl-subtle)]"
+        >
+          لدي حساب
+        </Link>
+      </div>
 
-      {notice ? <div role="alert" aria-live="polite" className={`mt-6 flex items-start gap-3 rounded-xl border p-4 text-sm font-bold leading-6 ${notice.type === 'success' ? 'border-emerald-300/35 bg-emerald-300/10 text-emerald-50' : 'border-rose-400/35 bg-rose-400/10 text-rose-100'}`}>{notice.type === 'success' ? <Check className="mt-0.5 size-5 shrink-0 text-emerald-300" /> : <CircleAlert className="mt-0.5 size-5 shrink-0 text-rose-300" />}<span>{notice.text}{notice.type === 'success' ? <Link href="/login" className="mr-2 font-black text-emerald-200 underline decoration-emerald-300 underline-offset-4">تسجيل الدخول</Link> : null}</span></div> : null}
+      {notice ? (
+        <div
+          role="alert"
+          aria-live="polite"
+          style={{
+            backgroundColor: notice.type === 'success' ? 'var(--gl-success-bg)' : 'var(--gl-danger-bg)',
+            color: notice.type === 'success' ? 'var(--gl-success-fg)' : 'var(--gl-danger-fg)',
+          }}
+          className="mt-6 flex items-start gap-3 rounded-xl border border-[var(--gl-border)] p-4 text-sm font-bold leading-6"
+        >
+          {notice.type === 'success' ? (
+            <Check className="mt-0.5 size-5 shrink-0" />
+          ) : (
+            <CircleAlert className="mt-0.5 size-5 shrink-0" />
+          )}
+          <span>
+            {notice.text}
+            {notice.type === 'success' ? (
+              <Link href="/login" className="mr-2 font-extrabold underline underline-offset-4">
+                تسجيل الدخول
+              </Link>
+            ) : null}
+          </span>
+        </div>
+      ) : null}
 
       <form onSubmit={submit} className="mt-7 grid gap-5">
-        <label className="text-sm font-black text-zinc-200">اسم النشاط<div className="relative mt-2"><Store className="pointer-events-none absolute right-4 top-1/2 size-5 -translate-y-1/2 text-zinc-500" /><input required value={form.storeName} onChange={(event) => setForm({ ...form, storeName: event.target.value })} placeholder="مثال: متجر خالد الرقمي" className="min-h-12 w-full rounded-lg border border-zinc-700 bg-[#07100d] px-4 pr-12 text-sm font-bold text-white outline-none transition placeholder:text-zinc-500 focus:border-emerald-300 focus:ring-2 focus:ring-emerald-300/20" /></div></label>
-        <div className="grid gap-5 sm:grid-cols-2"><label className="text-sm font-black text-zinc-200">اسم المستخدم<div className="relative mt-2"><UserRound className="pointer-events-none absolute right-4 top-1/2 size-4 -translate-y-1/2 text-zinc-500" /><input required minLength={3} dir="ltr" value={form.username} onChange={(event) => setForm({ ...form, username: event.target.value })} placeholder="khaled_store" className="min-h-12 w-full rounded-lg border border-zinc-700 bg-[#07100d] px-4 pr-10 text-sm font-bold text-white outline-none transition placeholder:text-zinc-500 focus:border-emerald-300 focus:ring-2 focus:ring-emerald-300/20" /></div></label><label className="text-sm font-black text-zinc-200">كلمة المرور<div className="relative mt-2"><KeyRound className="pointer-events-none absolute right-4 top-1/2 size-4 -translate-y-1/2 text-zinc-500" /><input required minLength={10} type="password" dir="ltr" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} placeholder="حروف وأرقام، 10+" className="min-h-12 w-full rounded-lg border border-zinc-700 bg-[#07100d] px-4 pr-10 text-sm font-bold text-white outline-none transition placeholder:text-zinc-500 focus:border-emerald-300 focus:ring-2 focus:ring-emerald-300/20" /></div></label></div>
-        <label className="text-sm font-black text-zinc-200">البريد الإلكتروني <span className="font-semibold text-zinc-500">اختياري</span><div className="relative mt-2"><AtSign className="pointer-events-none absolute right-4 top-1/2 size-4 -translate-y-1/2 text-zinc-500" /><input type="email" dir="ltr" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} placeholder="name@example.com" className="min-h-12 w-full rounded-lg border border-zinc-700 bg-[#07100d] px-4 pr-10 text-sm font-bold text-white outline-none transition placeholder:text-zinc-500 focus:border-emerald-300 focus:ring-2 focus:ring-emerald-300/20" /></div></label>
-        <label className="text-sm font-black text-zinc-200">رمز الإحالة <span className="font-semibold text-zinc-500">اختياري</span><div className="relative mt-2"><Ticket className="pointer-events-none absolute right-4 top-1/2 size-4 -translate-y-1/2 text-zinc-500" /><input dir="ltr" value={form.referralCode} onChange={(event) => setForm({ ...form, referralCode: event.target.value.toUpperCase() })} placeholder="NZ-XXXXXXXX" className="min-h-12 w-full rounded-lg border border-zinc-700 bg-[#07100d] px-4 pr-10 font-[family-name:var(--font-geist-mono)] text-sm font-bold text-white outline-none transition placeholder:text-zinc-500 focus:border-emerald-300 focus:ring-2 focus:ring-emerald-300/20" /></div></label>
-        <button disabled={isPending} className="mt-1 inline-flex min-h-13 items-center justify-center gap-2 rounded-lg bg-emerald-400 px-4 text-sm font-black text-[#062116] transition hover:bg-emerald-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-300 disabled:cursor-not-allowed disabled:opacity-60 active:translate-y-px">{isPending ? <><Loader2 className="size-4 animate-spin" />جارٍ إنشاء المتجر</> : <><Store className="size-4" />إنشاء المتجر وبدء التجربة</>}</button>
+        <label className="text-sm font-bold text-[var(--gl-ink)]">
+          اسم النشاط
+          <div className="relative mt-2">
+            <Store className="pointer-events-none absolute right-3.5 top-1/2 size-4 -translate-y-1/2 text-[var(--gl-muted)]" />
+            <input
+              required
+              value={form.storeName}
+              onChange={(event) => setForm({ ...form, storeName: event.target.value })}
+              placeholder="مثال: متجر خالد الرقمي"
+              className={fieldInput}
+            />
+          </div>
+        </label>
+
+        <div className="grid gap-5 sm:grid-cols-2">
+          <label className="text-sm font-bold text-[var(--gl-ink)]">
+            اسم المستخدم
+            <div className="relative mt-2">
+              <UserRound className="pointer-events-none absolute right-3.5 top-1/2 size-4 -translate-y-1/2 text-[var(--gl-muted)]" />
+              <input
+                required
+                minLength={3}
+                dir="ltr"
+                value={form.username}
+                onChange={(event) => setForm({ ...form, username: event.target.value })}
+                placeholder="khaled_store"
+                className={fieldInput}
+              />
+            </div>
+          </label>
+          <label className="text-sm font-bold text-[var(--gl-ink)]">
+            كلمة المرور
+            <div className="relative mt-2">
+              <KeyRound className="pointer-events-none absolute right-3.5 top-1/2 size-4 -translate-y-1/2 text-[var(--gl-muted)]" />
+              <input
+                required
+                minLength={10}
+                type="password"
+                dir="ltr"
+                value={form.password}
+                onChange={(event) => setForm({ ...form, password: event.target.value })}
+                placeholder="حروف وأرقام، 10+"
+                className={fieldInput}
+              />
+            </div>
+          </label>
+        </div>
+
+        <label className="text-sm font-bold text-[var(--gl-ink)]">
+          البريد الإلكتروني <span className="font-medium text-[var(--gl-muted)]">اختياري</span>
+          <div className="relative mt-2">
+            <AtSign className="pointer-events-none absolute right-3.5 top-1/2 size-4 -translate-y-1/2 text-[var(--gl-muted)]" />
+            <input
+              type="email"
+              dir="ltr"
+              value={form.email}
+              onChange={(event) => setForm({ ...form, email: event.target.value })}
+              placeholder="name@example.com"
+              className={fieldInput}
+            />
+          </div>
+        </label>
+
+        <label className="text-sm font-bold text-[var(--gl-ink)]">
+          رمز الإحالة <span className="font-medium text-[var(--gl-muted)]">اختياري</span>
+          <div className="relative mt-2">
+            <Ticket className="pointer-events-none absolute right-3.5 top-1/2 size-4 -translate-y-1/2 text-[var(--gl-muted)]" />
+            <input
+              dir="ltr"
+              value={form.referralCode}
+              onChange={(event) => setForm({ ...form, referralCode: event.target.value.toUpperCase() })}
+              placeholder="NZ-XXXXXXXX"
+              className={`${fieldInput} font-[family-name:var(--font-geist-mono)]`}
+            />
+          </div>
+        </label>
+
+        <button
+          disabled={isPending}
+          className="mt-1 inline-flex min-h-12 items-center justify-center gap-2 rounded-lg bg-[var(--gl-accent)] px-4 text-sm font-extrabold text-[var(--gl-accent-ink)] transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60 active:translate-y-px"
+        >
+          {isPending ? (
+            <>
+              <Loader2 className="size-4 animate-spin" />
+              جارٍ إنشاء المتجر
+            </>
+          ) : (
+            <>
+              <Store className="size-4" />
+              إنشاء المتجر وبدء التجربة
+            </>
+          )}
+        </button>
       </form>
-      <p className="mt-5 text-center text-xs font-semibold leading-6 text-zinc-500">بإنشاء الحساب، تبدأ التجربة المجانية لمدة 14 يومًا. يمكنك التجديد لاحقًا من محفظة المنصة.</p>
+
+      <p className="mt-5 text-center text-xs font-medium leading-6 text-[var(--gl-muted)]">
+        بإنشاء الحساب، تبدأ التجربة المجانية لمدة 14 يومًا. يمكنك التجديد لاحقًا من محفظة المنصة.
+      </p>
     </AuthShell>
   );
 }

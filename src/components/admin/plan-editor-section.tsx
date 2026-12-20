@@ -233,7 +233,7 @@ export function PlanEditorSection({ plans, onChanged, onNotify }: PlanEditorSect
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="flex items-center gap-2 text-base font-black text-white">
-            <Layers className="h-5 w-5 text-emerald-300" />
+            <Layers className="h-5 w-5 text-[var(--gl-success-fg)]" />
             باقات المنصة والتسعير
           </h2>
           <p className="mt-1 text-xs font-semibold text-zinc-400">
@@ -246,7 +246,7 @@ export function PlanEditorSection({ plans, onChanged, onNotify }: PlanEditorSect
               type="button"
               onClick={handleEnsureUnlimited}
               disabled={isPending}
-              className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-emerald-400/40 bg-emerald-400/15 px-3.5 text-xs font-black text-emerald-200 transition-colors hover:bg-emerald-400/25 disabled:opacity-50"
+              className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[var(--gl-border)] bg-[var(--gl-subtle)] px-3.5 text-xs font-extrabold text-[var(--gl-ink)] transition-colors hover:bg-[var(--gl-accent-soft)] disabled:opacity-50"
             >
               <Sparkles className="h-4 w-4" />
               إضافة باقة «بلا حدود» فوراً
@@ -255,7 +255,7 @@ export function PlanEditorSection({ plans, onChanged, onNotify }: PlanEditorSect
           <button
             type="button"
             onClick={() => openCreate(false)}
-            className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-emerald-400 px-4 text-xs font-black text-[#062116] transition-colors hover:bg-emerald-300"
+            className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[var(--gl-accent)] px-4 text-xs font-extrabold text-[var(--gl-accent-ink)] transition-colors hover:opacity-90"
           >
             <Plus className="h-4 w-4" />
             باقة جديدة
@@ -273,10 +273,10 @@ export function PlanEditorSection({ plans, onChanged, onNotify }: PlanEditorSect
               key={plan.id}
               className={`flex flex-col rounded-xl border p-5 transition-colors ${
                 allUnlimited
-                  ? 'border-emerald-300/40 bg-[#0c2119]'
+                  ? 'border-[var(--gl-ink)]/40 bg-[var(--gl-subtle)]'
                   : plan.isActive
-                    ? 'border-white/10 bg-[#0b1612]'
-                    : 'border-white/5 bg-[#09120f] opacity-75'
+                    ? 'border-[var(--gl-border)] bg-[var(--gl-surface)]'
+                    : 'border-[var(--gl-border)] bg-[var(--gl-bg)] opacity-75'
               }`}
             >
               <div className="flex items-start justify-between gap-3">
@@ -284,7 +284,7 @@ export function PlanEditorSection({ plans, onChanged, onNotify }: PlanEditorSect
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="text-lg font-black text-white">{plan.name}</h3>
                     {allUnlimited ? (
-                      <span className="inline-flex items-center gap-1 rounded-md bg-emerald-400 px-2 py-0.5 text-[10px] font-black text-[#062116]">
+                      <span className="inline-flex items-center gap-1 rounded-md bg-[var(--gl-accent)] px-2 py-0.5 text-[10px] font-extrabold text-[var(--gl-accent-ink)]">
                         <InfinityIcon className="h-3 w-3" />
                         بلا حدود
                       </span>
@@ -295,21 +295,21 @@ export function PlanEditorSection({ plans, onChanged, onNotify }: PlanEditorSect
                 <span
                   className={`shrink-0 rounded-md px-2.5 py-1 text-[10px] font-black ${
                     plan.isActive
-                      ? 'bg-emerald-400/15 text-emerald-300 border border-emerald-400/25'
-                      : 'bg-zinc-800 text-zinc-400 border border-white/10'
+                      ? 'bg-[var(--gl-success-bg)] text-[var(--gl-success-fg)] border border-emerald-400/25'
+                      : 'bg-zinc-800 text-zinc-400 border border-[var(--gl-border)]'
                   }`}
                 >
                   {plan.isActive ? 'نشطة' : 'موقوفة'}
                 </span>
               </div>
 
-              <div className="mt-5 flex items-baseline gap-2 border-b border-white/10 pb-4">
+              <div className="mt-5 flex items-baseline gap-2 border-b border-[var(--gl-border)] pb-4">
                 <span className="text-3xl font-black tabular-nums text-white">
                   {Number(plan.priceMonthly).toFixed(0)}
                 </span>
                 <span className="text-xs font-bold text-zinc-400">EGP / شهرياً</span>
                 {plan.priceYearly ? (
-                  <span className="mr-auto rounded-md bg-white/[0.05] px-2 py-1 text-[11px] font-bold tabular-nums text-emerald-200">
+                  <span className="mr-auto rounded-md bg-[var(--gl-subtle)] px-2 py-1 text-[11px] font-bold tabular-nums text-[var(--gl-ink)]">
                     سنوياً: {Number(plan.priceYearly).toFixed(0)} EGP
                   </span>
                 ) : null}
@@ -317,21 +317,21 @@ export function PlanEditorSection({ plans, onChanged, onNotify }: PlanEditorSect
 
               {/* Limits Grid */}
               <dl className="mt-4 grid grid-cols-3 gap-2 text-center">
-                <div className="rounded-lg border border-white/8 bg-[#07110e] p-2.5">
+                <div className="rounded-lg border border-[var(--gl-border)] bg-[var(--gl-bg)] p-2.5">
                   <dt className="text-[10px] font-bold text-zinc-400">العملاء</dt>
-                  <dd className={`mt-1 text-xs font-black tabular-nums ${isUnlimited(plan.maxCustomers) ? 'text-emerald-300' : 'text-white'}`}>
+                  <dd className={`mt-1 text-xs font-black tabular-nums ${isUnlimited(plan.maxCustomers) ? 'text-[var(--gl-success-fg)]' : 'text-white'}`}>
                     {formatLimitNumber(plan.maxCustomers)}
                   </dd>
                 </div>
-                <div className="rounded-lg border border-white/8 bg-[#07110e] p-2.5">
+                <div className="rounded-lg border border-[var(--gl-border)] bg-[var(--gl-bg)] p-2.5">
                   <dt className="text-[10px] font-bold text-zinc-400">المستخدمون</dt>
-                  <dd className={`mt-1 text-xs font-black tabular-nums ${isUnlimited(plan.maxUsers) ? 'text-emerald-300' : 'text-white'}`}>
+                  <dd className={`mt-1 text-xs font-black tabular-nums ${isUnlimited(plan.maxUsers) ? 'text-[var(--gl-success-fg)]' : 'text-white'}`}>
                     {formatLimitNumber(plan.maxUsers)}
                   </dd>
                 </div>
-                <div className="rounded-lg border border-white/8 bg-[#07110e] p-2.5">
+                <div className="rounded-lg border border-[var(--gl-border)] bg-[var(--gl-bg)] p-2.5">
                   <dt className="text-[10px] font-bold text-zinc-400">الرسائل</dt>
-                  <dd className={`mt-1 text-xs font-black tabular-nums ${isUnlimited(plan.maxMessages) ? 'text-emerald-300' : 'text-white'}`}>
+                  <dd className={`mt-1 text-xs font-black tabular-nums ${isUnlimited(plan.maxMessages) ? 'text-[var(--gl-success-fg)]' : 'text-white'}`}>
                     {formatLimitNumber(plan.maxMessages)}
                   </dd>
                 </div>
@@ -342,7 +342,7 @@ export function PlanEditorSection({ plans, onChanged, onNotify }: PlanEditorSect
                 {plan.features.slice(0, 6).map((feature) => (
                   <span
                     key={feature}
-                    className="rounded-md border border-white/8 bg-white/[0.03] px-2 py-1 text-[10px] font-bold text-zinc-300"
+                    className="rounded-md border border-[var(--gl-border)] bg-[var(--gl-subtle)] px-2 py-1 text-[10px] font-bold text-zinc-300"
                   >
                     {formatFeatureLabel(feature)}
                   </span>
@@ -358,17 +358,17 @@ export function PlanEditorSection({ plans, onChanged, onNotify }: PlanEditorSect
               <div className="mt-auto pt-5">
                 <div className="mb-3 flex items-center justify-between text-xs font-bold text-zinc-400">
                   <span className="inline-flex items-center gap-1.5">
-                    <Users className="h-3.5 w-3.5 text-emerald-300" />
+                    <Users className="h-3.5 w-3.5 text-[var(--gl-success-fg)]" />
                     المتاجر المشتركة:
                   </span>
                   <span className="tabular-nums text-white">{plan.merchantCount ?? 0}</span>
                 </div>
 
-                <div className="flex items-center gap-2 border-t border-white/10 pt-3">
+                <div className="flex items-center gap-2 border-t border-[var(--gl-border)] pt-3">
                   <button
                     type="button"
                     onClick={() => openEdit(plan)}
-                    className="inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-emerald-400/15 px-3 text-xs font-black text-emerald-200 transition-colors hover:bg-emerald-400/25"
+                    className="inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[var(--gl-subtle)] px-3 text-xs font-extrabold text-[var(--gl-ink)] transition-colors hover:bg-[var(--gl-accent-soft)]"
                   >
                     <Edit3 className="h-3.5 w-3.5" />
                     تعديل الباقة
@@ -378,7 +378,7 @@ export function PlanEditorSection({ plans, onChanged, onNotify }: PlanEditorSect
                     onClick={() => handleToggleActive(plan)}
                     disabled={isPending}
                     title={plan.isActive ? 'إيقاف الباقة' : 'تفعيل الباقة'}
-                    className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-white/10 text-zinc-300 transition-colors hover:border-amber-400/40 hover:text-amber-200 disabled:opacity-50"
+                    className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-[var(--gl-border)] text-zinc-300 transition-colors hover:border-amber-400/40 hover:text-amber-200 disabled:opacity-50"
                   >
                     <Power className="h-3.5 w-3.5" />
                   </button>
@@ -388,7 +388,7 @@ export function PlanEditorSection({ plans, onChanged, onNotify }: PlanEditorSect
                       onClick={() => setDeleteTarget(plan)}
                       disabled={isPending}
                       title="حذف الباقة"
-                      className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-white/10 text-zinc-400 transition-colors hover:border-rose-400/40 hover:text-rose-200 disabled:opacity-50"
+                      className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-[var(--gl-border)] text-zinc-400 transition-colors hover:border-rose-400/40 hover:text-rose-200 disabled:opacity-50"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -406,9 +406,9 @@ export function PlanEditorSection({ plans, onChanged, onNotify }: PlanEditorSect
           <div
             role="dialog"
             aria-modal="true"
-            className="max-h-[calc(100dvh-2rem)] w-full max-w-2xl overflow-y-auto rounded-2xl border border-white/15 bg-[#0b1612] p-5 shadow-2xl sm:p-6"
+            className="max-h-[calc(100dvh-2rem)] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[var(--gl-border)] bg-[var(--gl-surface)] p-5 shadow-2xl sm:p-6"
           >
-            <div className="mb-5 flex items-start justify-between gap-4 border-b border-white/10 pb-4">
+            <div className="mb-5 flex items-start justify-between gap-4 border-b border-[var(--gl-border)] pb-4">
               <div>
                 <h3 className="text-base font-black text-white">
                   {form.id ? `تعديل باقة: ${form.name}` : 'إنشاء باقة جديدة'}
@@ -420,7 +420,7 @@ export function PlanEditorSection({ plans, onChanged, onNotify }: PlanEditorSect
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="grid h-9 w-9 place-items-center rounded-lg border border-white/10 text-zinc-400 hover:text-white"
+                className="grid h-9 w-9 place-items-center rounded-lg border border-[var(--gl-border)] text-zinc-400 hover:text-white"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -435,7 +435,7 @@ export function PlanEditorSection({ plans, onChanged, onNotify }: PlanEditorSect
                     value={form.name}
                     onChange={(e) => setForm({ ...form, name: e.target.value })}
                     placeholder="مثال: بلا حدود / الاحترافية"
-                    className="w-full rounded-xl border border-white/10 bg-[#07110e] px-3.5 py-2.5 text-sm font-bold text-white outline-none focus:border-emerald-400"
+                    className="w-full rounded-xl border border-[var(--gl-border)] bg-[var(--gl-bg)] px-3.5 py-2.5 text-sm font-bold text-white outline-none focus:border-[var(--gl-ink)]"
                   />
                 </label>
                 <label className="block">
@@ -446,7 +446,7 @@ export function PlanEditorSection({ plans, onChanged, onNotify }: PlanEditorSect
                     value={form.code}
                     onChange={(e) => setForm({ ...form, code: e.target.value.toLowerCase() })}
                     placeholder="unlimited"
-                    className="w-full rounded-xl border border-white/10 bg-[#07110e] px-3.5 py-2.5 font-mono text-sm font-bold text-white outline-none focus:border-emerald-400"
+                    className="w-full rounded-xl border border-[var(--gl-border)] bg-[var(--gl-bg)] px-3.5 py-2.5 font-mono text-sm font-bold text-white outline-none focus:border-[var(--gl-ink)]"
                   />
                 </label>
               </div>
@@ -461,7 +461,7 @@ export function PlanEditorSection({ plans, onChanged, onNotify }: PlanEditorSect
                     step="0.01"
                     value={form.priceMonthly}
                     onChange={(e) => setForm({ ...form, priceMonthly: e.target.value })}
-                    className="w-full rounded-xl border border-white/10 bg-[#07110e] px-3.5 py-2.5 text-sm font-bold tabular-nums text-white outline-none focus:border-emerald-400"
+                    className="w-full rounded-xl border border-[var(--gl-border)] bg-[var(--gl-bg)] px-3.5 py-2.5 text-sm font-bold tabular-nums text-white outline-none focus:border-[var(--gl-ink)]"
                   />
                 </label>
                 <label className="block">
@@ -473,13 +473,13 @@ export function PlanEditorSection({ plans, onChanged, onNotify }: PlanEditorSect
                     value={form.priceYearly}
                     onChange={(e) => setForm({ ...form, priceYearly: e.target.value })}
                     placeholder="اتركه فارغاً للحساب التلقائي"
-                    className="w-full rounded-xl border border-white/10 bg-[#07110e] px-3.5 py-2.5 text-sm font-bold tabular-nums text-white outline-none focus:border-emerald-400"
+                    className="w-full rounded-xl border border-[var(--gl-border)] bg-[var(--gl-bg)] px-3.5 py-2.5 text-sm font-bold tabular-nums text-white outline-none focus:border-[var(--gl-ink)]"
                   />
                 </label>
               </div>
 
               {/* Limits with Unlimited toggles */}
-              <div className="rounded-xl border border-white/10 bg-[#07110e] p-4">
+              <div className="rounded-xl border border-[var(--gl-border)] bg-[var(--gl-bg)] p-4">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <p className="text-xs font-black text-white">حدود الاستخدام</p>
                   <button
@@ -492,7 +492,7 @@ export function PlanEditorSection({ plans, onChanged, onNotify }: PlanEditorSect
                         maxMessagesUnlimited: true,
                       }))
                     }
-                    className="inline-flex items-center gap-1 rounded-md border border-emerald-400/35 bg-emerald-400/10 px-2.5 py-1 text-[11px] font-black text-emerald-200 hover:bg-emerald-400/20"
+                    className="inline-flex items-center gap-1 rounded-md border border-[var(--gl-border)] bg-[var(--gl-subtle)] px-2.5 py-1 text-[11px] font-extrabold text-[var(--gl-ink)] hover:bg-[var(--gl-accent-soft)]"
                   >
                     <InfinityIcon className="h-3.5 w-3.5" />
                     تعيين الكل بلا حدود
@@ -501,15 +501,15 @@ export function PlanEditorSection({ plans, onChanged, onNotify }: PlanEditorSect
 
                 <div className="grid gap-3 sm:grid-cols-3">
                   {/* Max Customers */}
-                  <div className="rounded-lg border border-white/10 bg-[#0b1612] p-3">
+                  <div className="rounded-lg border border-[var(--gl-border)] bg-[var(--gl-surface)] p-3">
                     <div className="mb-2 flex items-center justify-between">
                       <span className="text-xs font-bold text-zinc-300">حد العملاء</span>
-                      <label className="flex cursor-pointer items-center gap-1.5 text-[11px] font-black text-emerald-300">
+                      <label className="flex cursor-pointer items-center gap-1.5 text-[11px] font-black text-[var(--gl-success-fg)]">
                         <input
                           type="checkbox"
                           checked={form.maxCustomersUnlimited}
                           onChange={(e) => setForm({ ...form, maxCustomersUnlimited: e.target.checked })}
-                          className="h-3.5 w-3.5 accent-emerald-400"
+                          className="h-3.5 w-3.5 accent-[var(--gl-accent)]"
                         />
                         بلا حدود
                       </label>
@@ -521,20 +521,20 @@ export function PlanEditorSection({ plans, onChanged, onNotify }: PlanEditorSect
                       value={form.maxCustomersUnlimited ? '' : form.maxCustomers}
                       placeholder={form.maxCustomersUnlimited ? '∞ بلا حدود' : '500'}
                       onChange={(e) => setForm({ ...form, maxCustomers: e.target.value })}
-                      className="w-full rounded-lg border border-white/10 bg-[#07110e] px-3 py-2 text-sm font-bold tabular-nums text-white outline-none focus:border-emerald-400 disabled:opacity-50"
+                      className="w-full rounded-lg border border-[var(--gl-border)] bg-[var(--gl-bg)] px-3 py-2 text-sm font-bold tabular-nums text-white outline-none focus:border-[var(--gl-ink)] disabled:opacity-50"
                     />
                   </div>
 
                   {/* Max Users */}
-                  <div className="rounded-lg border border-white/10 bg-[#0b1612] p-3">
+                  <div className="rounded-lg border border-[var(--gl-border)] bg-[var(--gl-surface)] p-3">
                     <div className="mb-2 flex items-center justify-between">
                       <span className="text-xs font-bold text-zinc-300">حد الفريق</span>
-                      <label className="flex cursor-pointer items-center gap-1.5 text-[11px] font-black text-emerald-300">
+                      <label className="flex cursor-pointer items-center gap-1.5 text-[11px] font-black text-[var(--gl-success-fg)]">
                         <input
                           type="checkbox"
                           checked={form.maxUsersUnlimited}
                           onChange={(e) => setForm({ ...form, maxUsersUnlimited: e.target.checked })}
-                          className="h-3.5 w-3.5 accent-emerald-400"
+                          className="h-3.5 w-3.5 accent-[var(--gl-accent)]"
                         />
                         بلا حدود
                       </label>
@@ -546,20 +546,20 @@ export function PlanEditorSection({ plans, onChanged, onNotify }: PlanEditorSect
                       value={form.maxUsersUnlimited ? '' : form.maxUsers}
                       placeholder={form.maxUsersUnlimited ? '∞ بلا حدود' : '3'}
                       onChange={(e) => setForm({ ...form, maxUsers: e.target.value })}
-                      className="w-full rounded-lg border border-white/10 bg-[#07110e] px-3 py-2 text-sm font-bold tabular-nums text-white outline-none focus:border-emerald-400 disabled:opacity-50"
+                      className="w-full rounded-lg border border-[var(--gl-border)] bg-[var(--gl-bg)] px-3 py-2 text-sm font-bold tabular-nums text-white outline-none focus:border-[var(--gl-ink)] disabled:opacity-50"
                     />
                   </div>
 
                   {/* Max Messages */}
-                  <div className="rounded-lg border border-white/10 bg-[#0b1612] p-3">
+                  <div className="rounded-lg border border-[var(--gl-border)] bg-[var(--gl-surface)] p-3">
                     <div className="mb-2 flex items-center justify-between">
                       <span className="text-xs font-bold text-zinc-300">حد الرسائل</span>
-                      <label className="flex cursor-pointer items-center gap-1.5 text-[11px] font-black text-emerald-300">
+                      <label className="flex cursor-pointer items-center gap-1.5 text-[11px] font-black text-[var(--gl-success-fg)]">
                         <input
                           type="checkbox"
                           checked={form.maxMessagesUnlimited}
                           onChange={(e) => setForm({ ...form, maxMessagesUnlimited: e.target.checked })}
-                          className="h-3.5 w-3.5 accent-emerald-400"
+                          className="h-3.5 w-3.5 accent-[var(--gl-accent)]"
                         />
                         بلا حدود
                       </label>
@@ -571,7 +571,7 @@ export function PlanEditorSection({ plans, onChanged, onNotify }: PlanEditorSect
                       value={form.maxMessagesUnlimited ? '' : form.maxMessages}
                       placeholder={form.maxMessagesUnlimited ? '∞ بلا حدود' : '5000'}
                       onChange={(e) => setForm({ ...form, maxMessages: e.target.value })}
-                      className="w-full rounded-lg border border-white/10 bg-[#07110e] px-3 py-2 text-sm font-bold tabular-nums text-white outline-none focus:border-emerald-400 disabled:opacity-50"
+                      className="w-full rounded-lg border border-[var(--gl-border)] bg-[var(--gl-bg)] px-3 py-2 text-sm font-bold tabular-nums text-white outline-none focus:border-[var(--gl-ink)] disabled:opacity-50"
                     />
                   </div>
                 </div>
@@ -590,8 +590,8 @@ export function PlanEditorSection({ plans, onChanged, onNotify }: PlanEditorSect
                         onClick={() => toggleFeature(option.code)}
                         className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors ${
                           selected
-                            ? 'border-emerald-400/50 bg-emerald-400/15 text-emerald-200'
-                            : 'border-white/10 bg-[#07110e] text-zinc-400 hover:text-white'
+                            ? 'border-[var(--gl-ink)] bg-[var(--gl-accent-soft)] text-[var(--gl-ink)]'
+                            : 'border-[var(--gl-border)] bg-[var(--gl-bg)] text-zinc-400 hover:text-white'
                         }`}
                       >
                         {selected ? <Check className="h-3.5 w-3.5" /> : null}
@@ -611,12 +611,12 @@ export function PlanEditorSection({ plans, onChanged, onNotify }: PlanEditorSect
                       }
                     }}
                     placeholder="إضافة ميزة مخصصة..."
-                    className="flex-1 rounded-lg border border-white/10 bg-[#07110e] px-3 py-2 text-xs text-white outline-none focus:border-emerald-400"
+                    className="flex-1 rounded-lg border border-[var(--gl-border)] bg-[var(--gl-bg)] px-3 py-2 text-xs text-white outline-none focus:border-[var(--gl-ink)]"
                   />
                   <button
                     type="button"
                     onClick={addCustomFeature}
-                    className="rounded-lg border border-white/15 px-3 text-xs font-bold text-zinc-200 hover:bg-white/5"
+                    className="rounded-lg border border-[var(--gl-border)] px-3 text-xs font-bold text-zinc-200 hover:bg-[var(--gl-subtle)]"
                   >
                     إضافة
                   </button>
@@ -624,34 +624,34 @@ export function PlanEditorSection({ plans, onChanged, onNotify }: PlanEditorSect
               </div>
 
               {/* Toggles */}
-              <div className="space-y-2.5 rounded-xl border border-white/10 bg-[#07110e] p-3.5 text-xs font-bold text-zinc-200">
+              <div className="space-y-2.5 rounded-xl border border-[var(--gl-border)] bg-[var(--gl-bg)] p-3.5 text-xs font-bold text-zinc-200">
                 <label className="flex cursor-pointer items-center gap-2.5">
                   <input
                     type="checkbox"
                     checked={form.isActive}
                     onChange={(e) => setForm({ ...form, isActive: e.target.checked })}
-                    className="h-4 w-4 accent-emerald-400"
+                    className="h-4 w-4 accent-[var(--gl-accent)]"
                   />
                   الباقة نشطة ومتاحة للتجار
                 </label>
                 {form.id ? (
-                  <label className="flex cursor-pointer items-center gap-2.5 text-emerald-200">
+                  <label className="flex cursor-pointer items-center gap-2.5 text-[var(--gl-ink)]">
                     <input
                       type="checkbox"
                       checked={form.syncExistingTenants}
                       onChange={(e) => setForm({ ...form, syncExistingTenants: e.target.checked })}
-                      className="h-4 w-4 accent-emerald-400"
+                      className="h-4 w-4 accent-[var(--gl-accent)]"
                     />
                     تطبيق الحدود الجديدة تلقائياً على جميع المتاجر المشتركة حالياً في هذه الباقة
                   </label>
                 ) : null}
               </div>
 
-              <div className="flex flex-col-reverse gap-2.5 border-t border-white/10 pt-4 sm:flex-row">
+              <div className="flex flex-col-reverse gap-2.5 border-t border-[var(--gl-border)] pt-4 sm:flex-row">
                 <button
                   type="submit"
                   disabled={isPending}
-                  className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-400 px-5 text-sm font-black text-[#062116] hover:bg-emerald-300 disabled:opacity-60"
+                  className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-[var(--gl-accent)] px-5 text-sm font-extrabold text-[var(--gl-accent-ink)] hover:opacity-90 disabled:opacity-60"
                 >
                   {isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
                   {form.id ? 'حفظ تعديلات الباقة' : 'إنشاء الباقة'}
@@ -659,7 +659,7 @@ export function PlanEditorSection({ plans, onChanged, onNotify }: PlanEditorSect
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="min-h-11 rounded-xl border border-white/10 px-5 text-sm font-bold text-zinc-300 hover:bg-white/5"
+                  className="min-h-11 rounded-xl border border-[var(--gl-border)] px-5 text-sm font-bold text-zinc-300 hover:bg-[var(--gl-subtle)]"
                 >
                   إلغاء
                 </button>
@@ -672,7 +672,7 @@ export function PlanEditorSection({ plans, onChanged, onNotify }: PlanEditorSect
       {/* Delete Confirmation Modal */}
       {deleteTarget ? (
         <div className="fixed inset-0 z-[75] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl border border-white/15 bg-[#0b1612] p-5 shadow-2xl">
+          <div className="w-full max-w-md rounded-2xl border border-[var(--gl-border)] bg-[var(--gl-surface)] p-5 shadow-2xl">
             <h3 className="text-base font-black text-white">حذف باقة «{deleteTarget.name}»؟</h3>
             <p className="mt-2 text-xs leading-6 text-zinc-400">
               سيتم حذف الباقة نهائياً لأنها غير مرتبطة بأي تاجر حالياً.
@@ -689,7 +689,7 @@ export function PlanEditorSection({ plans, onChanged, onNotify }: PlanEditorSect
               <button
                 type="button"
                 onClick={() => setDeleteTarget(null)}
-                className="flex-1 rounded-xl border border-white/10 py-2.5 text-xs font-bold text-zinc-300 hover:bg-white/5"
+                className="flex-1 rounded-xl border border-[var(--gl-border)] py-2.5 text-xs font-bold text-zinc-300 hover:bg-[var(--gl-subtle)]"
               >
                 إلغاء
               </button>
