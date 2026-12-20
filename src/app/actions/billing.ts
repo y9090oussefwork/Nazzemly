@@ -72,6 +72,9 @@ export async function changeMerchantPassword(
 ) {
   try {
     const session = await requirePermission('settings', { allowInactiveTenant: true });
+    if (session.isImpersonating) {
+      throw new Error('لا يمكن تغيير كلمة مرور حساب المالك أثناء وضع إدارة متجر تاجر — يمكنك تغيير كلمة مرور التاجر من لوحة المالك.');
+    }
     const currentPassword = cleanText(currentPasswordInput, 'كلمة المرور الحالية', 1, 200);
     const newPassword = cleanText(newPasswordInput, 'كلمة المرور الجديدة', 10, 200);
     if (!/[a-zA-Z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {

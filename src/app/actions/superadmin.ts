@@ -3,7 +3,12 @@
 import { revalidatePath } from 'next/cache';
 import { Prisma } from '@/generated/prisma/client';
 import { prisma } from '@/lib/prisma';
-import { requireSuperAdmin, revokeAllUserSessions } from '@/lib/session';
+import {
+  clearImpersonatedTenantCookie,
+  requireSuperAdmin,
+  revokeAllUserSessions,
+  setImpersonatedTenantCookie,
+} from '@/lib/session';
 import {
   hashPassword,
   isEncryptionConfigured,
@@ -1215,6 +1220,72 @@ export async function ensureUnlimitedPlan() {
     };
   } catch (error) {
     return { success: false, error: safeError(error, 'تعذر إنشاء باقة بلا حدود') };
+  }
+}
+
+export async function enterMerchantDashboard(tenantIdInput: string) {
+  try {
+    const owner = await requireSuperAdmin();
+    const tenantId = cleanText(tenantIdInput, 'المتجر', 5, 100);
+    if (tenantId === 'system_tenant') {
+      throw new Error('لا يمكن الدخول إلى متجر النظام كمتجر تاجر');
+    }
+    const tenant = await prisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: { id: true, storeName: true, saasStatus: true },
+    });
+    if (!tenant) throw new Error('المتجر غير موجود');
+
+    await setImpersonatedTenantCookie(tenant.id);
+    await writeAuditLog({
+      tenantId: tenant.id,
+      userId: owner.userId,
+      action: 'owner.impersonation_started',
+      entityType: 'Tenant',
+      entityId: tenant.id,
+      metadata: { storeName: tenant.storeName },
+    });
+    revalidatePath('/dashboard');
+    return { success: true, tenantId: tenant.id, storeName: tenant.storeName };
+  } catch (error) {
+    return { success: false, error: safeError(error, 'تعذر الدخول إلى لوحة المتجر') };
+  }
+}
+
+export async function exitMerchantDashboard() {
+  try {
+    const owner = await requireSuperAdmin();
+    await clearImpersonatedTenantCookie();
+    if (owner.isImpersonating && owner.tenantId && owner.tenantId !== 'system_tenant') {
+      await writeAuditLog({
+        tenantId: owner.tenantId,
+        userId: owner.userId,
+        action: 'owner.impersonation_ended',
+        entityType: 'Tenant',
+        entityId: owner.tenantId,
+        metadata: { storeName: owner.storeName },
+      });
+    }
+    revalidatePath('/dashboard');
+    revalidatePath('/admin');
+    return { success: true };
+  } catch (error) {
+    return { success: false, error: safeError(error, 'تعذر الخروج من وضع إدارة المتجر') };
+  }
+}
+
+export async function getImpersonationSwitchList() {
+  try {
+    await requireSuperAdmin();
+    const stores = await prisma.tenant.findMany({
+      where: { id: { not: 'system_tenant' } },
+      select: { id: true, storeName: true, saasStatus: true, saasExpiry: true },
+      orderBy: { storeName: 'asc' },
+      take: 200,
+    });
+    return { success: true, stores };
+  } catch (error) {
+    return { success: false, error: safeError(error, 'تعذر تحميل قائمة المتاجر'), stores: [] };
   }
 }
 

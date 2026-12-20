@@ -73,6 +73,8 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   'user.unlocked_by_owner': 'فك قفل حساب مستخدم',
   'referral.settings_updated': 'تحديث إعدادات الإحالة',
   'referral.payout_reviewed': 'مراجعة طلب سحب إحالة',
+  'owner.impersonation_started': 'دخول المالك لإدارة المتجر',
+  'owner.impersonation_ended': 'خروج المالك من إدارة المتجر',
 };
 
 export function formatAuditAction(action: string): string {

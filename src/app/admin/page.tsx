@@ -20,6 +20,7 @@ import {
   KeyRound,
   LifeBuoy,
   Loader2,
+  LogIn,
   Plus,
   Search,
   Send,
@@ -35,6 +36,7 @@ import { getCurrentUser } from '@/app/actions/auth';
 import {
   approveSaaSPayment,
   createMerchant,
+  enterMerchantDashboard,
   getMerchants,
   getPlans,
   getSaaSPayments,
@@ -282,6 +284,18 @@ export default function SuperAdminPage() {
       maxUsersUnlimited: isUnlimited(m.maxUsers),
     });
     setModalType('edit');
+  };
+
+  const handleOpenMerchantDashboard = (tenantId: string) => {
+    startTransition(async () => {
+      const res = await enterMerchantDashboard(tenantId);
+      if (res.success) {
+        router.push('/dashboard');
+        router.refresh();
+      } else {
+        notify('error', res.error || 'تعذر فتح لوحة تحكم المتجر');
+      }
+    });
   };
 
   const quickUpgradeToUnlimited = (merchantId: string) => {
@@ -909,6 +923,16 @@ export default function SuperAdminPage() {
 
                       <td className="p-3.5">
                         <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={isPending}
+                            onClick={() => handleOpenMerchantDashboard(m.id)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-400 px-2.5 py-1.5 text-[11px] font-black text-[#062116] transition-colors hover:bg-emerald-300 disabled:opacity-50"
+                            title="الدخول المباشر لإدارة لوحة تحكم هذا المتجر"
+                          >
+                            <LogIn className="h-3.5 w-3.5" />
+                            فتح اللوحة
+                          </button>
                           <button
                             type="button"
                             onClick={() => setCredentialsMerchantId(m.id)}

@@ -128,5 +128,7 @@ export async function getCurrentUser() {
     permissions: session.permissions,
     tenantStatus: session.tenantStatus,
     tenantExpiry: session.tenantExpiry,
+    isImpersonating: Boolean(session.isImpersonating),
+    impersonatedStoreName: session.impersonatedStoreName || null,
   };
 }

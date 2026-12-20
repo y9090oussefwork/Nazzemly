@@ -27,7 +27,11 @@ export async function getActiveTenant(
   });
 
   if (!tenant) throw new Error('Tenant not found');
-  if (!options.allowInactiveTenant && (tenant.saasStatus !== 'active' || (tenant.saasExpiry && tenant.saasExpiry <= new Date()))) {
+  if (
+    session.role !== 'super_admin' &&
+    !options.allowInactiveTenant &&
+    (tenant.saasStatus !== 'active' || (tenant.saasExpiry && tenant.saasExpiry <= new Date()))
+  ) {
     throw new Error('TENANT_SUBSCRIPTION_INACTIVE');
   }
 

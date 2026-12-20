@@ -5,7 +5,9 @@ import { prisma } from './prisma';
 import { hashPassword, hashToken, randomToken } from './security';
 
 const SESSION_COOKIE = 'saas_session';
+const IMPERSONATE_COOKIE = 'saas_impersonate_tenant';
 const SESSION_DAYS = 7;
+const IMPERSONATE_MAX_AGE_SECONDS = 12 * 60 * 60;
 
 export { hashPassword };
 
@@ -19,6 +21,8 @@ export interface SessionContext {
   permissions: string[];
   tenantStatus: string;
   tenantExpiry: Date | null;
+  isImpersonating?: boolean;
+  impersonatedStoreName?: string | null;
 }
 
 interface LoginPayload {
@@ -68,7 +72,25 @@ export async function logout(): Promise<void> {
     });
   }
   cookieStore.delete(SESSION_COOKIE);
+  cookieStore.delete(IMPERSONATE_COOKIE);
   cookieStore.delete('session');
+}
+
+export async function setImpersonatedTenantCookie(tenantId: string): Promise<void> {
+  const cookieStore = await cookies();
+  cookieStore.set(IMPERSONATE_COOKIE, tenantId, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    maxAge: IMPERSONATE_MAX_AGE_SECONDS,
+    path: '/',
+    priority: 'high',
+  });
+}
+
+export async function clearImpersonatedTenantCookie(): Promise<void> {
+  const cookieStore = await cookies();
+  cookieStore.delete(IMPERSONATE_COOKIE);
 }
 
 export async function getSession(): Promise<SessionContext | null> {
@@ -117,6 +139,31 @@ export async function getSession(): Promise<SessionContext | null> {
     });
   }
 
+  if (session.user.role === 'super_admin') {
+    const impersonatedTenantId = (await cookies()).get(IMPERSONATE_COOKIE)?.value?.trim();
+    if (impersonatedTenantId && impersonatedTenantId !== 'system_tenant') {
+      const targetTenant = await prisma.tenant.findUnique({
+        where: { id: impersonatedTenantId },
+        select: { id: true, storeName: true, saasStatus: true, saasExpiry: true },
+      });
+      if (targetTenant) {
+        return {
+          sessionId: session.id,
+          userId: session.user.id,
+          username: session.user.username,
+          role: session.user.role,
+          tenantId: targetTenant.id,
+          storeName: targetTenant.storeName,
+          permissions: ['all'],
+          tenantStatus: targetTenant.saasStatus,
+          tenantExpiry: targetTenant.saasExpiry,
+          isImpersonating: true,
+          impersonatedStoreName: targetTenant.storeName,
+        };
+      }
+    }
+  }
+
   return {
     sessionId: session.id,
     userId: session.user.id,
@@ -127,6 +174,8 @@ export async function getSession(): Promise<SessionContext | null> {
     permissions: session.user.permissions,
     tenantStatus: session.tenant.saasStatus,
     tenantExpiry: session.tenant.saasExpiry,
+    isImpersonating: false,
+    impersonatedStoreName: null,
   };
 }
 

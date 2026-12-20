@@ -15,6 +15,7 @@ import {
   Infinity as InfinityIcon,
   KeyRound,
   Loader2,
+  LogIn,
   ShieldCheck,
   Users,
   Wallet,
@@ -22,6 +23,7 @@ import {
 } from 'lucide-react';
 import { getCurrentUser } from '@/app/actions/auth';
 import {
+  enterMerchantDashboard,
   getMerchantOwnerProfile,
   getOwnerShellSummary,
   updateMerchantSaaS,
@@ -144,6 +146,18 @@ export default function MerchantOwnerProfile({ tenantId }: { tenantId: string })
     });
   };
 
+  const handleOpenStoreDashboard = () => {
+    startTransition(async () => {
+      const res = await enterMerchantDashboard(tenantId);
+      if (res.success) {
+        router.push('/dashboard');
+        router.refresh();
+      } else {
+        notify('error', res.error || 'تعذر فتح لوحة تحكم المتجر');
+      }
+    });
+  };
+
   const merchant = data?.merchant;
   const plans: any[] = data?.plans || [];
   const planName = plans.find((p) => p.code === merchant?.saasPlan)?.name || merchant?.saasPlan || '—';
@@ -172,8 +186,17 @@ export default function MerchantOwnerProfile({ tenantId }: { tenantId: string })
             <>
               <button
                 type="button"
+                disabled={isPending}
+                onClick={handleOpenStoreDashboard}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-emerald-400 px-3.5 text-xs font-black text-[#062116] hover:bg-emerald-300 disabled:opacity-50"
+              >
+                {isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <LogIn className="h-4 w-4" />}
+                فتح لوحة تحكم المتجر
+              </button>
+              <button
+                type="button"
                 onClick={() => setCredentialsModalOpen(true)}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-emerald-400 px-3.5 text-xs font-black text-[#062116] hover:bg-emerald-300"
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-emerald-400/40 bg-emerald-400/10 px-3.5 text-xs font-black text-emerald-200 hover:bg-emerald-400/20"
               >
                 <KeyRound className="h-4 w-4" />
                 بيانات الدخول ونسخها

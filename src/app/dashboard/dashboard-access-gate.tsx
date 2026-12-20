@@ -22,7 +22,9 @@ export default function DashboardAccessGate({ children }: { children: ReactNode 
     void getCurrentUser().then((user) => {
       if (!live) return;
       const expired = user?.tenantExpiry ? new Date(user.tenantExpiry) <= new Date() : false;
-      const inactive = Boolean(user && (user.tenantStatus !== 'active' || expired));
+      const inactive = Boolean(
+        user && user.role !== 'super_admin' && (user.tenantStatus !== 'active' || expired),
+      );
       setState(inactive && !ACCOUNT_ROUTES.has(pathname) ? 'inactive' : 'allowed');
     }).catch(() => {
       if (live) setState('allowed');
