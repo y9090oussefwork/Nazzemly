@@ -1,8 +1,8 @@
 @import "tailwindcss";
 
 :root {
-  --background: #080b10;
-  --foreground: #f5f7fa;
+  --background: oklch(13.2% 0.005 260);
+  --foreground: oklch(95.5% 0.003 260);
 }
 
 @theme inline {
@@ -10,23 +10,16 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-arabic);
   --font-mono: var(--font-geist-mono);
-  --color-zinc-100: #f5f7fa;
-  --color-zinc-200: #e2e8f0;
-  --color-zinc-300: #c9d3df;
-  --color-zinc-400: #aebaca;
-  --color-zinc-500: #8f9dae;
-  --color-zinc-600: #708095;
-  --color-zinc-700: #4a5667;
-  --color-zinc-800: #2a3340;
-  --color-zinc-900: #151b24;
-  --color-zinc-950: #080b10;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #080b10;
-    --foreground: #f5f7fa;
-  }
+  --color-zinc-100: oklch(95.5% 0.003 260);
+  --color-zinc-200: oklch(88% 0.005 260);
+  --color-zinc-300: oklch(79% 0.007 260);
+  --color-zinc-400: oklch(67% 0.008 260);
+  --color-zinc-500: oklch(56% 0.008 260);
+  --color-zinc-600: oklch(44% 0.008 260);
+  --color-zinc-700: oklch(33% 0.008 260);
+  --color-zinc-800: oklch(26.5% 0.008 260);
+  --color-zinc-900: oklch(16.6% 0.006 260);
+  --color-zinc-950: oklch(13.2% 0.005 260);
 }
 
 html {
@@ -36,7 +29,7 @@ html {
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: var(--font-arabic), "Segoe UI", Tahoma, Arial, sans-serif;
+  font-family: var(--font-arabic), "Tajawal", "Segoe UI", Tahoma, Arial, sans-serif;
   font-size: 15px;
   font-weight: 500;
   line-height: 1.6;
@@ -45,24 +38,151 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* قواعد القراءة الخاصة بلوحة التاجر: النصوص الثانوية واضحة والحقول لا تبدو خفيفة. */
+/* ==========================================================================
+   Graphite Ledger — Merchant Dashboard Theme Tokens (Dark & Light OKLCH)
+   Restrained neutral graphite surfaces with semantic-only status accents.
+   ========================================================================== */
+.dashboard-shell {
+  --gl-bg: oklch(13.2% 0.005 260);
+  --gl-surface: oklch(16.6% 0.006 260);
+  --gl-subtle: oklch(20.2% 0.007 260);
+  --gl-border: oklch(26.5% 0.008 260);
+  --gl-ink: oklch(95.5% 0.003 260);
+  --gl-muted: oklch(67% 0.008 260);
+  --gl-accent: oklch(95% 0.004 260);
+  --gl-accent-ink: oklch(14% 0.006 260);
+  --gl-accent-soft: oklch(22.5% 0.008 260);
+  --gl-success-bg: oklch(22% 0.028 158);
+  --gl-success-fg: oklch(78% 0.095 158);
+  --gl-success-dot: oklch(70% 0.11 158);
+  --gl-warn-bg: oklch(23% 0.038 80);
+  --gl-warn-fg: oklch(82% 0.10 82);
+  --gl-warn-dot: oklch(76% 0.12 80);
+  --gl-danger-bg: oklch(22.5% 0.04 22);
+  --gl-danger-fg: oklch(80% 0.11 22);
+  --gl-danger-dot: oklch(68% 0.15 22);
+  --gl-info-bg: oklch(22.5% 0.038 255);
+  --gl-info-fg: oklch(80% 0.09 255);
+  --gl-info-dot: oklch(70% 0.12 255);
+  --gl-chart-grid: oklch(25% 0.007 260);
+  --gl-chart-tick: oklch(62% 0.008 260);
+  --gl-chart-rev: oklch(84% 0.015 260);
+  --gl-chart-exp: oklch(66% 0.13 22);
+
+  color-scheme: dark;
+  background-color: var(--gl-bg);
+  color: var(--gl-ink);
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
+.dashboard-shell[data-dashboard-theme="light"] {
+  --gl-bg: oklch(97.4% 0.003 260);
+  --gl-surface: oklch(99.6% 0.002 260);
+  --gl-subtle: oklch(94.8% 0.005 260);
+  --gl-border: oklch(89% 0.006 260);
+  --gl-ink: oklch(17.5% 0.008 260);
+  --gl-muted: oklch(47% 0.008 260);
+  --gl-accent: oklch(18% 0.008 260);
+  --gl-accent-ink: oklch(98.8% 0.002 260);
+  --gl-accent-soft: oklch(93.5% 0.006 260);
+  --gl-success-bg: oklch(94.5% 0.028 158);
+  --gl-success-fg: oklch(38% 0.095 158);
+  --gl-success-dot: oklch(54% 0.12 158);
+  --gl-warn-bg: oklch(95% 0.045 82);
+  --gl-warn-fg: oklch(43% 0.10 72);
+  --gl-warn-dot: oklch(62% 0.13 78);
+  --gl-danger-bg: oklch(95% 0.032 22);
+  --gl-danger-fg: oklch(45% 0.14 22);
+  --gl-danger-dot: oklch(58% 0.16 22);
+  --gl-info-bg: oklch(94.5% 0.028 255);
+  --gl-info-fg: oklch(40% 0.12 255);
+  --gl-info-dot: oklch(54% 0.14 255);
+  --gl-chart-grid: oklch(90% 0.005 260);
+  --gl-chart-tick: oklch(48% 0.008 260);
+  --gl-chart-rev: oklch(26% 0.014 260);
+  --gl-chart-exp: oklch(56% 0.16 22);
+
+  /* Remap Tailwind zinc scale inside light dashboard so all subpages adapt cleanly */
+  --color-zinc-950: oklch(97.4% 0.003 260);
+  --color-zinc-900: oklch(99.6% 0.002 260);
+  --color-zinc-800: oklch(89% 0.006 260);
+  --color-zinc-700: oklch(81% 0.008 260);
+  --color-zinc-600: oklch(58% 0.008 260);
+  --color-zinc-500: oklch(47% 0.008 260);
+  --color-zinc-400: oklch(39% 0.008 260);
+  --color-zinc-300: oklch(29% 0.008 260);
+  --color-zinc-200: oklch(22% 0.008 260);
+  --color-zinc-100: oklch(17.5% 0.008 260);
+
+  color-scheme: light;
+}
+
+/* Light-mode text contrast calibration for legacy subpages using text-white / pastel tints */
+.dashboard-shell[data-dashboard-theme="light"] .text-white:not(.gl-keep-white) {
+  color: var(--gl-ink);
+}
+
+.dashboard-shell[data-dashboard-theme="light"] :where(.bg-emerald-500, .bg-emerald-600, .bg-rose-500, .bg-red-500, .bg-red-600).text-white {
+  color: oklch(99% 0.002 260);
+}
+
+.dashboard-shell[data-dashboard-theme="light"] .text-emerald-200,
+.dashboard-shell[data-dashboard-theme="light"] .text-emerald-300,
+.dashboard-shell[data-dashboard-theme="light"] .text-emerald-400 {
+  color: oklch(39% 0.11 158);
+}
+
+.dashboard-shell[data-dashboard-theme="light"] .text-amber-100,
+.dashboard-shell[data-dashboard-theme="light"] .text-amber-200,
+.dashboard-shell[data-dashboard-theme="light"] .text-amber-300 {
+  color: oklch(44% 0.11 72);
+}
+
+.dashboard-shell[data-dashboard-theme="light"] .text-rose-100,
+.dashboard-shell[data-dashboard-theme="light"] .text-rose-200,
+.dashboard-shell[data-dashboard-theme="light"] .text-rose-300,
+.dashboard-shell[data-dashboard-theme="light"] .text-red-300,
+.dashboard-shell[data-dashboard-theme="light"] .text-red-400 {
+  color: oklch(45% 0.15 22);
+}
+
+.dashboard-shell[data-dashboard-theme="light"] .text-sky-100,
+.dashboard-shell[data-dashboard-theme="light"] .text-sky-200,
+.dashboard-shell[data-dashboard-theme="light"] .text-sky-300 {
+  color: oklch(42% 0.13 245);
+}
+
+.dashboard-shell[data-dashboard-theme="light"] .text-emerald-50 {
+  color: var(--gl-ink);
+}
+
+.dashboard-shell[data-dashboard-theme="light"] .bg-emerald-950\/20 {
+  background-color: var(--gl-subtle);
+  border-color: var(--gl-border);
+}
+
 .dashboard-shell :where(input, select, textarea) {
-  color: #f5f7fa;
+  color: var(--gl-ink);
   font-weight: 600;
 }
 
 .dashboard-shell :where(input, select, textarea)::placeholder {
-  color: #8f9dae;
-  opacity: 1;
+  color: var(--gl-muted);
+  opacity: 0.9;
 }
 
 .dashboard-shell :where(input, select, textarea):focus-visible,
 .dashboard-shell :where(button, a):focus-visible {
-  outline: 2px solid #34d399;
+  outline: 2px solid var(--gl-accent);
   outline-offset: 2px;
 }
 
-/* هوية الصفحات العامة فقط: لا تمتد إلى لوحات التحكم. */
+.gl-num {
+  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+/* هوية الصفحات العامة فقط */
 .public-shell {
   color-scheme: dark;
 }
@@ -84,7 +204,10 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .public-shell *,
   .public-shell *::before,
-  .public-shell *::after {
+  .public-shell *::after,
+  .dashboard-shell *,
+  .dashboard-shell *::before,
+  .dashboard-shell *::after {
     scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
