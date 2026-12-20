@@ -81,8 +81,7 @@ export async function getDashboardStats() {
       activeSubs,
       expiringSoon,
       expiredSubs,
-      revenue,
-      cost,
+      monthlySubTotals,
       expenses,
       ads,
       newCustomers,
@@ -96,11 +95,7 @@ export async function getDashboardStats() {
       prisma.subscription.count({ where: { tenantId, OR: [{ status: 'expired' }, { endDate: { lte: now } }] } }),
       prisma.subscription.aggregate({
         where: { tenantId, createdAt: { gte: startOfMonth }, status: { not: 'canceled' } },
-        _sum: { sellingPrice: true },
-      }),
-      prisma.subscription.aggregate({
-        where: { tenantId, createdAt: { gte: startOfMonth }, status: { not: 'canceled' } },
-        _sum: { costPrice: true },
+        _sum: { sellingPrice: true, costPrice: true },
       }),
       prisma.expense.aggregate({
         where: { tenantId, date: { gte: startOfMonth } },
@@ -131,8 +126,8 @@ export async function getDashboardStats() {
       }),
     ]);
 
-    const monthlyRevenue = money(revenue._sum.sellingPrice);
-    const monthlyCost = money(cost._sum.costPrice);
+    const monthlyRevenue = money(monthlySubTotals._sum.sellingPrice);
+    const monthlyCost = money(monthlySubTotals._sum.costPrice);
     const monthlyExpenses = money(expenses._sum.amount);
     const monthlyAds = money(ads._sum.amount);
 

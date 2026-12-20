@@ -72,10 +72,12 @@ export default function FulfillmentManager({
   plan,
   refresh,
   setNotice,
+  active = false,
 }: {
   plan: PlanProps;
   refresh: () => Promise<void>;
   setNotice: (message: string) => void;
+  active?: boolean;
 }) {
   const [isPending, startTransition] = useTransition();
   const [mode, setMode] = useState(plan.fulfillmentMode || 'manual_contact');
@@ -89,7 +91,11 @@ export default function FulfillmentManager({
   const [revealed, setRevealed] = useState<Record<string, string>>({});
 
   const loadInventory = async () => setInventory(await getDeliveryInventory(plan.id));
-  useEffect(() => { if (mode === 'auto_delivery') void loadInventory(); }, [mode, plan.id]);
+  useEffect(() => {
+    if (active && mode === 'auto_delivery') {
+      void loadInventory();
+    }
+  }, [active, mode, plan.id]);
 
   const saveSettings = () => {
     startTransition(async () => {

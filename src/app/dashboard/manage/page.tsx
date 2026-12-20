@@ -1,36 +1,30 @@
-/* eslint-disable @typescript-eslint/no-explicit-any, react-hooks/set-state-in-effect, react-hooks/immutability */
+/* eslint-disable @typescript-eslint/no-explicit-any, react-hooks/set-state-in-effect */
 'use client';
 
 import { Suspense, useState, useEffect, useTransition } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { getCurrentUser } from '@/app/actions/auth';
 import {
-  getDashboardStats,
-  getCustomers,
   addCustomer,
   updateCustomer,
   deleteCustomer,
-  getServices,
   addService,
   updateService,
   deleteService,
-  getSubscriptions,
   addSubscription,
   renewSubscription,
   deleteSubscription,
-  getExpenses,
   addExpense,
   deleteExpense,
-  getAdvertising,
   addAdvertising,
   deleteAdvertising,
-  getSettings,
   saveSettings,
   saveBotSettings,
 } from '@/app/actions/merchant';
+import { getManagePageBundle } from '@/app/actions/dashboard-bundles';
+import { useDashboardUser } from '@/app/dashboard/dashboard-shell';
+import { readClientCache, writeClientCache } from '@/lib/client-cache';
 import { cancelStandaloneSubscriptionAndRefund } from '@/app/actions/refunds';
 import {
-  getPendingPayments,
   approvePayment,
   rejectPayment,
 } from '@/app/actions/payments';
@@ -59,8 +53,9 @@ type ViewType = 'dashboard' | 'customers' | 'subscriptions' | 'services' | 'expe
 function StoreManagementWorkspace() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const currentUser = useDashboardUser();
+  const cacheKey = `manage:${currentUser?.tenantId || 'default'}`;
   const [mounted, setMounted] = useState(false);
-  const [currentUser, setCurrentUser] = useState<any>(null);
   const [activeTab, setActiveTab] = useState<ViewType>('dashboard');
 
   useEffect(() => {
@@ -112,70 +107,64 @@ function StoreManagementWorkspace() {
   const [botForm, setBotForm] = useState({ botToken: '', botUsername: '', isActive: false, welcomeMsg: '' });
   const [settingsForm, setSettingsForm] = useState({ storeName: '', currency: 'EGP', reminderDays: 3, notifEmail: '' });
 
-  // Initial load
-  useEffect(() => {
-    async function loadUser() {
-      const user = await getCurrentUser();
-      if (!user) {
-        router.push('/login');
-      } else {
-        setCurrentUser(user);
-        await refreshAllData();
+  const applyManageBundle = (bundle: Awaited<ReturnType<typeof getManagePageBundle>>) => {
+    const { statsRes, custRes, srvRes, subRes, expRes, adRes, setRes, payRes } = bundle;
+    if (statsRes.success) setStats(statsRes.stats);
+    if (custRes.success) setCustomers(custRes.customers);
+    if (srvRes.success) setServices(srvRes.services);
+    if (subRes.success) setSubscriptions(subRes.subscriptions);
+    if (expRes.success) setExpenses(expRes.expenses);
+    if (adRes.success) setAds(adRes.campaigns);
+    if (setRes.success && setRes.tenant) {
+      setTenantSettings(setRes.tenant);
+      setSettingsForm({
+        storeName: setRes.tenant.storeName,
+        currency: setRes.tenant.currency,
+        reminderDays: setRes.tenant.reminderDays,
+        notifEmail: setRes.tenant.notifEmail || '',
+      });
+      if (setRes.tenant.botSettings) {
+        setBotSettings(setRes.tenant.botSettings);
+        setBotForm({
+          botToken: '',
+          botUsername: setRes.tenant.botSettings.botUsername || '',
+          isActive: setRes.tenant.botSettings.isActive,
+          welcomeMsg: setRes.tenant.botSettings.welcomeMsg || '',
+        });
       }
     }
-    loadUser();
-  }, [router]);
+    if (payRes.success) setPendingPayments(payRes.requests);
+  };
 
-  const refreshAllData = async () => {
-    setLoading(true);
+  const fetchManageData = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
-      const statsRes = await getDashboardStats();
-      if (statsRes.success) setStats(statsRes.stats);
-
-      const custRes = await getCustomers();
-      if (custRes.success) setCustomers(custRes.customers);
-
-      const srvRes = await getServices();
-      if (srvRes.success) setServices(srvRes.services);
-
-      const subRes = await getSubscriptions();
-      if (subRes.success) setSubscriptions(subRes.subscriptions);
-
-      const expRes = await getExpenses();
-      if (expRes.success) setExpenses(expRes.expenses);
-
-      const adRes = await getAdvertising();
-      if (adRes.success) setAds(adRes.campaigns);
-
-      const setRes = await getSettings();
-      if (setRes.success && setRes.tenant) {
-        setTenantSettings(setRes.tenant);
-        setSettingsForm({
-          storeName: setRes.tenant.storeName,
-          currency: setRes.tenant.currency,
-          reminderDays: setRes.tenant.reminderDays,
-          notifEmail: setRes.tenant.notifEmail || '',
-        });
-        if (setRes.tenant.botSettings) {
-          setBotSettings(setRes.tenant.botSettings);
-          setBotForm({
-            botToken: '',
-            botUsername: setRes.tenant.botSettings.botUsername || '',
-            isActive: setRes.tenant.botSettings.isActive,
-            welcomeMsg: setRes.tenant.botSettings.welcomeMsg || '',
-          });
-        }
-      }
-
-      const payRes = await getPendingPayments();
-      if (payRes.success) setPendingPayments(payRes.requests);
-
+      const bundle = await getManagePageBundle();
+      writeClientCache(cacheKey, bundle);
+      applyManageBundle(bundle);
     } catch (e) {
       console.error('Error loading dashboard data:', e);
     } finally {
       setLoading(false);
     }
   };
+
+  const refreshAllData = async () => {
+    await fetchManageData(false);
+  };
+
+  // Initial load (single roundtrip + SWR cache)
+  useEffect(() => {
+    if (!currentUser) return;
+    const cached = readClientCache<Awaited<ReturnType<typeof getManagePageBundle>>>(cacheKey);
+    if (cached) {
+      applyManageBundle(cached.data);
+      setLoading(false);
+      if (cached.isFresh) return;
+    }
+    void fetchManageData(Boolean(cached));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser, cacheKey]);
 
   // ----------------------------------------------------
   // SUBMIT HANDLERS

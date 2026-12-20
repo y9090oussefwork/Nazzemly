@@ -287,6 +287,7 @@ function PlanForm({
 
 function ServiceCard({ service, categories, refresh, setNotice, currency, isFocused }: { service: Service; categories: Catalog['categories']; refresh: () => Promise<void>; setNotice: (value: string) => void; currency: string; isFocused: boolean }) {
   const [showServiceEditor, setShowServiceEditor] = useState(isFocused);
+  const [openPlanIds, setOpenPlanIds] = useState<Record<string, boolean>>({});
   useEffect(() => { if (isFocused) setShowServiceEditor(true); }, [isFocused]);
   return (
     <article id={`service-${service.id}`} className={`scroll-mt-6 overflow-hidden rounded-2xl border bg-zinc-900/60 ${isFocused ? 'border-emerald-500/60 shadow-lg shadow-emerald-950/20' : 'border-zinc-800'}`}>
@@ -302,14 +303,22 @@ function ServiceCard({ service, categories, refresh, setNotice, currency, isFocu
         <h4 className="mb-3 flex items-center gap-1 text-sm font-black">المدد والأسعار والمخزون<HelpTip text="كل مدة لها سعر ومخزون وظهور مستقل. التوفير يُحسب تلقائياً من السعر الأساسي للخدمة." /></h4>
         <div className="grid gap-3 lg:grid-cols-2">
           {service.plans.map((plan) => (
-            <details key={plan.id} className="group rounded-xl border border-zinc-800 bg-zinc-950/70 open:border-emerald-500/30">
+            <details
+              key={plan.id}
+              onToggle={(event) => {
+                if (event.currentTarget.open) {
+                  setOpenPlanIds((current) => (current[plan.id] ? current : { ...current, [plan.id]: true }));
+                }
+              }}
+              className="group rounded-xl border border-zinc-800 bg-zinc-950/70 open:border-emerald-500/30"
+            >
               <summary className="flex cursor-pointer list-none items-center justify-between gap-3 p-4">
                 <div><p className="font-black">{plan.name} <span className="text-zinc-500">· {plan.durationDays} يوم</span></p><p className="mt-1 text-sm"><span className="text-emerald-300">{plan.price.toLocaleString()} {currency}</span>{plan.savings > 0 ? <span className="mr-2 text-amber-300">توفر {plan.savings.toLocaleString()} ({plan.savingsPercent}%)</span> : null}</p></div>
                 <div className="flex items-center gap-2">{plan.trackInventory ? <span className={`rounded-lg px-2 py-1 text-xs font-black ${plan.stockQuantity > 0 ? 'bg-emerald-500/10 text-emerald-300' : 'bg-red-500/10 text-red-300'}`}>{plan.stockQuantity > 0 ? `المخزون ${plan.stockQuantity}` : 'نفد المخزون'}</span> : <span className="rounded-lg bg-sky-500/10 px-2 py-1 text-xs text-sky-300">غير محدود</span>}<ChevronDown className="h-4 w-4 text-zinc-500 transition-transform duration-150 group-open:rotate-180" /></div>
               </summary>
               <div className="border-t border-zinc-800 p-3">
                 <PlanForm serviceId={service.id} plan={plan} onSaved={refresh} setNotice={setNotice} />
-                <FulfillmentManager plan={plan} refresh={refresh} setNotice={setNotice} />
+                <FulfillmentManager plan={plan} refresh={refresh} setNotice={setNotice} active={Boolean(openPlanIds[plan.id])} />
               </div>
             </details>
           ))}

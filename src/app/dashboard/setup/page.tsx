@@ -12,6 +12,8 @@ import {
   saveMarketingChannel,
   savePaymentMethods,
 } from '@/app/actions/merchant-profile';
+import { useDashboardUser } from '@/app/dashboard/dashboard-shell';
+import { readClientCache, writeClientCache } from '@/lib/client-cache';
 
 type PaymentRow = { id: string; type: string; label: string; accountIdentifier: string; directPaymentUrl: string; instructions: string; isActive: boolean; showInBot: boolean };
 
@@ -28,6 +30,8 @@ const makePayment = (): PaymentRow => ({ id: Math.random().toString(36).slice(2)
 
 export default function QuickSetupPage() {
   const router = useRouter();
+  const currentUser = useDashboardUser();
+  const cacheKey = `settings:${currentUser?.tenantId || 'default'}`;
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState('');
@@ -40,7 +44,7 @@ export default function QuickSetupPage() {
   const [wasCompleted, setWasCompleted] = useState(false);
 
   useEffect(() => {
-    void getMerchantProfile().then((profile) => {
+    const applyProfile = (profile: Awaited<ReturnType<typeof getMerchantProfile>>) => {
       setBusiness({ storeName: profile.storeName, businessType: profile.businessType || '', businessDescription: profile.businessDescription || '', websiteUrl: profile.websiteUrl || '' });
       const whatsapp = profile.contacts.find((item) => item.type === 'whatsapp')?.value || '';
       const telegram = profile.contacts.find((item) => item.type === 'telegram')?.value || '';
@@ -54,8 +58,22 @@ export default function QuickSetupPage() {
       setWasCompleted(profile.completed);
       setStep(profile.completed ? 1 : Math.min(Math.max(profile.onboardingStep + 1, 1), 4));
       setLoading(false);
+    };
+    let active = true;
+    void Promise.resolve().then(async () => {
+      if (!active) return;
+      const cached = readClientCache<Awaited<ReturnType<typeof getMerchantProfile>>>(cacheKey);
+      if (cached) {
+        applyProfile(cached.data);
+        if (cached.isFresh) return;
+      }
+      const profile = await getMerchantProfile();
+      if (!active) return;
+      writeClientCache(cacheKey, profile);
+      applyProfile(profile);
     });
-  }, []);
+    return () => { active = false; };
+  }, [cacheKey]);
 
   const saveBusiness = (event: FormEvent) => {
     event.preventDefault();

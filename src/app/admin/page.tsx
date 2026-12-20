@@ -32,23 +32,20 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { getCurrentUser } from '@/app/actions/auth';
 import {
   approveSaaSPayment,
   createMerchant,
   enterMerchantDashboard,
-  getMerchants,
-  getPlans,
-  getSaaSPayments,
-  getSystemStats,
   rejectSaaSPayment,
   updateMerchantSaaS,
 } from '@/app/actions/superadmin';
 import {
-  getReferralAdminOverview,
   reviewReferralPayout,
   updateReferralSettings,
 } from '@/app/actions/referrals';
+import { getAdminHomeBundle } from '@/app/actions/admin-bundles';
+import { useAdminUser } from '@/components/admin/admin-session-provider';
+import { readClientCache, writeClientCache } from '@/lib/client-cache';
 import { AdminShell, AdminToast } from '@/components/admin/admin-shell';
 import { AdminPlanItem, PlanEditorSection } from '@/components/admin/plan-editor-section';
 import { MerchantCredentialsModal } from '@/components/admin/merchant-credentials-modal';
@@ -64,11 +61,10 @@ type MainTab = 'stats' | 'merchants' | 'plans' | 'payments' | 'referrals';
 
 export default function SuperAdminPage() {
   const router = useRouter();
-  const [currentUser, setCurrentUser] = useState<any>(null);
+  const currentUser = useAdminUser();
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<MainTab>('stats');
   const [isPending, startTransition] = useTransition();
-  const [mounted, setMounted] = useState(false);
   const [toast, setToast] = useState<AdminToast | null>(null);
 
   // Core data
@@ -150,7 +146,6 @@ export default function SuperAdminPage() {
   }, []);
 
   useEffect(() => {
-    setMounted(true);
     if (typeof window !== 'undefined') {
       const tab = new URLSearchParams(window.location.search).get('tab');
       if (tab === 'stats' || tab === 'merchants' || tab === 'plans' || tab === 'payments' || tab === 'referrals') {
@@ -159,31 +154,32 @@ export default function SuperAdminPage() {
     }
   }, []);
 
-  const refreshAllData = useCallback(async () => {
-    setLoading(true);
+  const applyBundle = useCallback((bundle: Extract<Awaited<ReturnType<typeof getAdminHomeBundle>>, { success: true }>) => {
+    setStats(bundle.stats);
+    setMerchants(bundle.merchants);
+    setEncryptionReady(bundle.encryptionReady);
+    setPlans(bundle.plans);
+    setPayments(bundle.payments);
+    if (bundle.referrals && bundle.referrals.settings) {
+      setReferrals(bundle.referrals);
+      setReferralForm({
+        enabled: bundle.referrals.settings.enabled,
+        rate: bundle.referrals.settings.rate,
+        minimumPayout: bundle.referrals.settings.minimumPayout,
+        firstMonthDiscountAmount: bundle.referrals.settings.firstMonthDiscountAmount || 0,
+      });
+    }
+  }, []);
+
+  const fetchAdminData = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
-      const [statsRes, merchRes, plansRes, payRes, referralRes] = await Promise.all([
-        getSystemStats(),
-        getMerchants(),
-        getPlans(),
-        getSaaSPayments(),
-        getReferralAdminOverview(),
-      ]);
-      if (statsRes.success) setStats(statsRes.stats);
-      if (merchRes.success) {
-        setMerchants(merchRes.merchants);
-        setEncryptionReady(merchRes.encryptionReady);
-      }
-      if (plansRes.success) setPlans(plansRes.plans);
-      if (payRes.success) setPayments(payRes.requests);
-      if (referralRes.success && referralRes.settings) {
-        setReferrals(referralRes);
-        setReferralForm({
-          enabled: referralRes.settings.enabled,
-          rate: referralRes.settings.rate,
-          minimumPayout: referralRes.settings.minimumPayout,
-          firstMonthDiscountAmount: referralRes.settings.firstMonthDiscountAmount || 0,
-        });
+      const bundle = await getAdminHomeBundle();
+      if (bundle.success) {
+        writeClientCache('admin:home', bundle);
+        applyBundle(bundle);
+      } else {
+        notify('error', bundle.error || 'تعذر تحديث بيانات لوحة المالك.');
       }
     } catch (e) {
       console.error('Error loading super admin data:', e);
@@ -191,20 +187,22 @@ export default function SuperAdminPage() {
     } finally {
       setLoading(false);
     }
-  }, [notify]);
+  }, [applyBundle, notify]);
+
+  const refreshAllData = useCallback(async () => {
+    await fetchAdminData(false);
+  }, [fetchAdminData]);
 
   useEffect(() => {
-    if (!mounted) return;
-    void (async () => {
-      const user = await getCurrentUser();
-      if (!user || user.role !== 'super_admin') {
-        router.push('/login');
-      } else {
-        setCurrentUser(user);
-        await refreshAllData();
-      }
-    })();
-  }, [mounted, router, refreshAllData]);
+    if (!currentUser) return;
+    const cached = readClientCache<Extract<Awaited<ReturnType<typeof getAdminHomeBundle>>, { success: true }>>('admin:home');
+    if (cached) {
+      applyBundle(cached.data);
+      setLoading(false);
+      if (cached.isFresh) return;
+    }
+    void fetchAdminData(Boolean(cached));
+  }, [currentUser, applyBundle, fetchAdminData]);
 
   const planNameMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -487,8 +485,6 @@ export default function SuperAdminPage() {
       subtitle: 'إعدادات العمولات، خصم التسجيل، ومراجعة طلبات السحب.',
     },
   };
-
-  if (!mounted) return null;
 
   if (!currentUser) {
     return (

@@ -1,13 +1,16 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
 
 import Link from 'next/link';
 import { FormEvent, useEffect, useMemo, useState, useTransition } from 'react';
 import {
   ArrowRight, BriefcaseBusiness, CalendarDays, CheckCircle2, CircleDollarSign,
-  ClipboardList, CreditCard, FileText, History, Mail, MessageCircle, PackageCheck,
+  ClipboardList, CreditCard, History, Mail, MessageCircle, PackageCheck,
   Phone, RefreshCw, Send, ShieldCheck, UserRound, Wallet, X,
 } from 'lucide-react';
 import { getCustomerProfile, updateCustomer } from '@/app/actions/merchant';
+import { useDashboardUser } from '@/app/dashboard/dashboard-shell';
+import { readClientCache, writeClientCache } from '@/lib/client-cache';
 
 type ProfileData = any;
 type Tab = 'overview' | 'subscriptions' | 'financials' | 'history' | 'followUp';
@@ -46,6 +49,8 @@ function Empty({ children }: { children: React.ReactNode }) {
 }
 
 export default function CustomerProfile({ customerId }: { customerId: string }) {
+  const currentUser = useDashboardUser();
+  const cacheKey = `customer:${currentUser?.tenantId || 'default'}:${customerId}`;
   const [data, setData] = useState<ProfileData | null>(null);
   const [activeTab, setActiveTab] = useState<Tab>('overview');
   const [loading, setLoading] = useState(true);
@@ -54,23 +59,44 @@ export default function CustomerProfile({ customerId }: { customerId: string }) 
   const [pending, startTransition] = useTransition();
   const [form, setForm] = useState({ name: '', phone: '', email: '', company: '', notes: '', stage: 'customer', source: '', tags: '' });
 
-  const refresh = async () => {
-    setLoading(true);
+  const applyProfile = (profile: ProfileData) => {
+    setData(profile);
+    setForm({
+      name: profile.customer.name || '', phone: profile.customer.phone || '', email: profile.customer.email || '',
+      company: profile.customer.company || '', notes: profile.customer.notes || '', stage: profile.customer.stage || 'customer',
+      source: profile.customer.source || '', tags: (profile.customer.tags || []).join(', '),
+    });
+    setNotice('');
+  };
+
+  const fetchProfile = async (silent = false) => {
+    if (!silent) setLoading(true);
     const result = await getCustomerProfile(customerId);
     if (result.success) {
       const profile = result as ProfileData;
-      setData(profile);
-      setForm({
-        name: profile.customer.name || '', phone: profile.customer.phone || '', email: profile.customer.email || '',
-        company: profile.customer.company || '', notes: profile.customer.notes || '', stage: profile.customer.stage || 'customer',
-        source: profile.customer.source || '', tags: (profile.customer.tags || []).join(', '),
-      });
-      setNotice('');
+      writeClientCache(cacheKey, profile);
+      applyProfile(profile);
     } else setNotice(result.error || 'تعذر تحميل ملف العميل.');
     setLoading(false);
   };
 
-  useEffect(() => { void refresh(); }, [customerId]);
+  const refresh = async () => { await fetchProfile(false); };
+
+  useEffect(() => {
+    let active = true;
+    void Promise.resolve().then(async () => {
+      if (!active) return;
+      const cached = readClientCache<ProfileData>(cacheKey);
+      if (cached) {
+        applyProfile(cached.data);
+        setLoading(false);
+        if (cached.isFresh) return;
+      }
+      await fetchProfile(Boolean(cached));
+    });
+    return () => { active = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cacheKey]);
 
   const summary = useMemo(() => {
     if (!data) return { activeSubscriptions: 0, pendingOrders: 0, totalOrders: 0, openWarranties: 0 };

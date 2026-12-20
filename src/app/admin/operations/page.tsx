@@ -2,21 +2,16 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { ScrollText, Search } from 'lucide-react';
-import { getCurrentUser } from '@/app/actions/auth';
-import {
-  getOwnerShellSummary,
-  getPlans,
-  getPlatformAuditLogs,
-} from '@/app/actions/superadmin';
+import { getAdminOperationsBundle } from '@/app/actions/admin-bundles';
+import { useAdminUser } from '@/components/admin/admin-session-provider';
 import { AdminShell, AdminShellBadges, AdminToast } from '@/components/admin/admin-shell';
 import { AdminPlanItem, PlanEditorSection } from '@/components/admin/plan-editor-section';
+import { readClientCache, writeClientCache } from '@/lib/client-cache';
 import { formatAuditAction } from '@/lib/plan-limits';
 
 export default function OwnerOperationsPage() {
-  const router = useRouter();
-  const [currentUser, setCurrentUser] = useState<any>(null);
+  const currentUser = useAdminUser();
   const [plans, setPlans] = useState<AdminPlanItem[]>([]);
   const [logs, setLogs] = useState<any[]>([]);
   const [badges, setBadges] = useState<AdminShellBadges>({});
@@ -28,35 +23,45 @@ export default function OwnerOperationsPage() {
     setToast({ type, message });
   }, []);
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    const [planResult, auditResult, summaryRes] = await Promise.all([
-      getPlans(),
-      getPlatformAuditLogs(),
-      getOwnerShellSummary(),
-    ]);
-    if (planResult.success) setPlans(planResult.plans);
-    if (auditResult.success) setLogs(auditResult.logs);
-    if (summaryRes.success) setBadges(summaryRes.summary);
-    const err = !planResult.success
-      ? planResult.error
-      : !auditResult.success
-        ? auditResult.error
+  const applyBundle = useCallback((bundle: Awaited<ReturnType<typeof getAdminOperationsBundle>>) => {
+    if (bundle.planResult.success) setPlans(bundle.planResult.plans);
+    if (bundle.auditResult.success) setLogs(bundle.auditResult.logs);
+    if (bundle.summaryRes.success) setBadges(bundle.summaryRes.summary);
+    const err = !bundle.planResult.success
+      ? bundle.planResult.error
+      : !bundle.auditResult.success
+        ? bundle.auditResult.error
         : '';
     if (err) notify('error', err);
-    setLoading(false);
   }, [notify]);
 
+  const fetchOperations = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    const bundle = await getAdminOperationsBundle();
+    writeClientCache('admin:operations', bundle);
+    applyBundle(bundle);
+    setLoading(false);
+  }, [applyBundle]);
+
+  const refresh = useCallback(async () => {
+    await fetchOperations(false);
+  }, [fetchOperations]);
+
   useEffect(() => {
-    void getCurrentUser().then((user) => {
-      if (!user || user.role !== 'super_admin') {
-        router.replace('/login');
-      } else {
-        setCurrentUser(user);
-        void refresh();
+    if (!currentUser) return;
+    let active = true;
+    void Promise.resolve().then(async () => {
+      if (!active) return;
+      const cached = readClientCache<Awaited<ReturnType<typeof getAdminOperationsBundle>>>('admin:operations');
+      if (cached) {
+        applyBundle(cached.data);
+        setLoading(false);
+        if (cached.isFresh) return;
       }
+      await fetchOperations(Boolean(cached));
     });
-  }, [router, refresh]);
+    return () => { active = false; };
+  }, [currentUser, applyBundle, fetchOperations]);
 
   const filteredLogs = useMemo(() => {
     const q = logSearch.trim().toLowerCase();

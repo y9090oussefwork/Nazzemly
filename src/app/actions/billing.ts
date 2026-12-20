@@ -15,50 +15,43 @@ const PAYMENT_METHODS = ['vodafone_cash', 'instapay', 'bank_transfer'] as const;
 export async function getSaaSBillingOverview() {
   try {
     const session = await requirePermission('billing', { allowInactiveTenant: true });
-    const tenant = await prisma.tenant.findUnique({
-      where: { id: session.tenantId },
-      select: {
-        id: true,
-        storeName: true,
-        currency: true,
-        saasPlan: true,
-        saasStatus: true,
-        saasExpiry: true,
-        saasBalance: true,
-      },
-    });
+    const [tenant, attribution] = await Promise.all([
+      prisma.tenant.findUnique({
+        where: { id: session.tenantId },
+        select: {
+          id: true,
+          storeName: true,
+          currency: true,
+          saasPlan: true,
+          saasStatus: true,
+          saasExpiry: true,
+          saasBalance: true,
+          autoRenew: true,
+        },
+      }),
+      prisma.referralAttribution
+        .findUnique({
+          where: { referredTenantId: session.tenantId },
+          select: { firstMonthDiscountAmount: true, firstMonthDiscountAppliedAt: true },
+        })
+        .catch(() => null),
+    ]);
     if (!tenant) throw new Error('المتجر غير موجود');
 
-    // This keeps the account page usable on an existing server before the
-    // optional auto-renew column is applied by the deployment migration.
-    let autoRenew = false;
-    let autoRenewAvailable = true;
-    try {
-      const renewalSetting = await prisma.tenant.findUnique({
-        where: { id: session.tenantId },
-        select: { autoRenew: true },
-      });
-      autoRenew = renewalSetting?.autoRenew === true;
-    } catch {
-      autoRenewAvailable = false;
-    }
-
-    let referralOffer = { isEligible: false, amount: 0 };
-    try {
-      const attribution = await prisma.referralAttribution.findUnique({
-        where: { referredTenantId: session.tenantId },
-        select: { firstMonthDiscountAmount: true, firstMonthDiscountAppliedAt: true },
-      });
-      if (attribution && !attribution.firstMonthDiscountAppliedAt && attribution.firstMonthDiscountAmount.gt(0)) {
-        referralOffer = { isEligible: true, amount: money(attribution.firstMonthDiscountAmount) };
-      }
-    } catch {
-      // The billing page remains available while an older deployment finishes its migration.
-    }
+    const referralOffer =
+      attribution && !attribution.firstMonthDiscountAppliedAt && attribution.firstMonthDiscountAmount.gt(0)
+        ? { isEligible: true, amount: money(attribution.firstMonthDiscountAmount) }
+        : { isEligible: false, amount: 0 };
 
     return {
       success: true,
-      tenant: { ...tenant, saasBalance: money(tenant.saasBalance), autoRenew, autoRenewAvailable, referralOffer },
+      tenant: {
+        ...tenant,
+        saasBalance: money(tenant.saasBalance),
+        autoRenew: tenant.autoRenew === true,
+        autoRenewAvailable: true,
+        referralOffer,
+      },
     };
   } catch (error) {
     console.error('getSaaSBillingOverview failed', error);

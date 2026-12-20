@@ -36,12 +36,19 @@ type MarketingPlan = {
   features: string[];
 };
 
-async function getMarketingData(): Promise<{
+type MarketingData = {
   plans: MarketingPlan[];
   referralEnabled: boolean;
   referralRate: number | null;
   referralDiscount: number | null;
-}> {
+};
+
+let marketingCache: { data: MarketingData; expiresAt: number } | null = null;
+
+async function getMarketingData(): Promise<MarketingData> {
+  if (marketingCache && Date.now() < marketingCache.expiresAt) {
+    return marketingCache.data;
+  }
   try {
     const [plans, referralSettings] = await Promise.all([
       prisma.plan.findMany({
@@ -64,7 +71,7 @@ async function getMarketingData(): Promise<{
       }),
     ]);
 
-    return {
+    const data: MarketingData = {
       plans: plans.map((plan) => ({
         ...plan,
         priceMonthly: Number(plan.priceMonthly),
@@ -74,6 +81,8 @@ async function getMarketingData(): Promise<{
       referralRate: referralSettings?.isEnabled ? Number(referralSettings.defaultCommissionRate) : null,
       referralDiscount: referralSettings?.isEnabled ? Number(referralSettings.firstMonthDiscountAmount) : null,
     };
+    marketingCache = { data, expiresAt: Date.now() + 15_000 };
+    return data;
   } catch {
     return { plans: [], referralEnabled: false, referralRate: null, referralDiscount: null };
   }

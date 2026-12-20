@@ -2,16 +2,15 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
-import { useRouter } from 'next/navigation';
 import { CheckCircle2, Send, Store } from 'lucide-react';
-import { getCurrentUser } from '@/app/actions/auth';
-import { getOwnerShellSummary } from '@/app/actions/superadmin';
+import { getAdminSupportBundle } from '@/app/actions/admin-bundles';
 import {
-  getPlatformSupportTickets,
   replyPlatformSupportTicket,
   setPlatformTicketStatus,
 } from '@/app/actions/support-actions';
+import { useAdminUser } from '@/components/admin/admin-session-provider';
 import { AdminShell, AdminShellBadges, AdminToast } from '@/components/admin/admin-shell';
+import { readClientCache, writeClientCache } from '@/lib/client-cache';
 
 const STATUS_LABELS: Record<string, string> = {
   open: 'مفتوحة',
@@ -28,8 +27,7 @@ const PRIORITY_LABELS: Record<string, string> = {
 };
 
 export default function AdminSupportPage() {
-  const router = useRouter();
-  const [currentUser, setCurrentUser] = useState<any>(null);
+  const currentUser = useAdminUser();
   const [tickets, setTickets] = useState<any[]>([]);
   const [badges, setBadges] = useState<AdminShellBadges>({});
   const [loading, setLoading] = useState(true);
@@ -42,27 +40,39 @@ export default function AdminSupportPage() {
     setToast({ type, message });
   }, []);
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    const [result, summaryRes] = await Promise.all([
-      getPlatformSupportTickets(),
-      getOwnerShellSummary(),
-    ]);
-    if (result.success) setTickets(result.tickets);
-    else notify('error', result.error || 'تعذر تحميل التذاكر.');
-    if (summaryRes.success) setBadges(summaryRes.summary);
-    setLoading(false);
+  const applyBundle = useCallback((bundle: Awaited<ReturnType<typeof getAdminSupportBundle>>) => {
+    if (bundle.ticketsResult.success) setTickets(bundle.ticketsResult.tickets);
+    else notify('error', bundle.ticketsResult.error || 'تعذر تحميل التذاكر.');
+    if (bundle.summaryRes.success) setBadges(bundle.summaryRes.summary);
   }, [notify]);
 
+  const fetchSupport = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    const bundle = await getAdminSupportBundle();
+    writeClientCache('admin:support', bundle);
+    applyBundle(bundle);
+    setLoading(false);
+  }, [applyBundle]);
+
+  const refresh = useCallback(async () => {
+    await fetchSupport(false);
+  }, [fetchSupport]);
+
   useEffect(() => {
-    void getCurrentUser().then((user) => {
-      if (!user || user.role !== 'super_admin') router.replace('/login');
-      else {
-        setCurrentUser(user);
-        void refresh();
+    if (!currentUser) return;
+    let active = true;
+    void Promise.resolve().then(async () => {
+      if (!active) return;
+      const cached = readClientCache<Awaited<ReturnType<typeof getAdminSupportBundle>>>('admin:support');
+      if (cached) {
+        applyBundle(cached.data);
+        setLoading(false);
+        if (cached.isFresh) return;
       }
+      await fetchSupport(Boolean(cached));
     });
-  }, [router, refresh]);
+    return () => { active = false; };
+  }, [currentUser, applyBundle, fetchSupport]);
 
   const reply = (ticketId: string) =>
     startTransition(async () => {

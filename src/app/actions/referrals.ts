@@ -32,9 +32,13 @@ function normalizeReferralCode(value: unknown) {
 export async function getMyReferralCenter() {
   try {
     const session = await requirePermission('billing', { allowInactiveTenant: true });
+    const [existingProgram, existingSettings] = await Promise.all([
+      prisma.referralProgram.findUnique({ where: { tenantId: session.tenantId } }),
+      prisma.referralSettings.findUnique({ where: { id: 'default' } }),
+    ]);
     const [program, settings] = await Promise.all([
-      prisma.$transaction((tx) => ensureReferralProgram(tx, session.tenantId)),
-      prisma.referralSettings.upsert({ where: { id: 'default' }, update: {}, create: { id: 'default' } }),
+      existingProgram ? Promise.resolve(existingProgram) : prisma.$transaction((tx) => ensureReferralProgram(tx, session.tenantId)),
+      existingSettings ? Promise.resolve(existingSettings) : prisma.referralSettings.upsert({ where: { id: 'default' }, update: {}, create: { id: 'default' } }),
     ]);
     const [referrals, entries, payoutRequests] = await Promise.all([
       prisma.referralAttribution.findMany({
@@ -222,8 +226,8 @@ export async function requestReferralPayout(input: { amount: number; method: str
 export async function getReferralAdminOverview() {
   try {
     await requireSuperAdmin();
-    const [settings, programs, payoutRequests, totals] = await Promise.all([
-      prisma.referralSettings.upsert({ where: { id: 'default' }, update: {}, create: { id: 'default' } }),
+    const [existingSettings, programs, payoutRequests, totals] = await Promise.all([
+      prisma.referralSettings.findUnique({ where: { id: 'default' } }),
       prisma.referralProgram.findMany({
         where: { tenantId: { not: 'system_tenant' } },
         select: {
@@ -242,6 +246,7 @@ export async function getReferralAdminOverview() {
       }),
       prisma.referralWalletTransaction.aggregate({ where: { type: 'commission' }, _sum: { amount: true } }),
     ]);
+    const settings = existingSettings ?? (await prisma.referralSettings.upsert({ where: { id: 'default' }, update: {}, create: { id: 'default' } }));
     return {
       success: true,
       settings: {

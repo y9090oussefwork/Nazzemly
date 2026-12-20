@@ -23,20 +23,22 @@ function rangeFor(rawPeriod: string) {
 export async function getDashboardAnalytics(rawPeriod = 'thisMonth') {
   const { tenantId, currency } = await getActiveTenant('dashboard');
   const { period, start, end } = rangeFor(rawPeriod);
-  const [orders, subscriptions, expenses, customersCreated, subscriptionsCreated, payments, totalCustomers, activeSubscriptions, openOrders, pendingPayments, lowStock, expiring] = await Promise.all([
+  const now = new Date();
+  const [orders, periodSubscriptions, expenses, customersCreated, payments, totalCustomers, activeSubscriptions, openOrders, pendingPayments, lowStock, expiring] = await Promise.all([
     prisma.order.findMany({ where: { tenantId, createdAt: { gte: start, lte: end }, fulfillmentStatus: { not: 'cancelled' } }, select: { createdAt: true, subscriptionId: true, amount: true, costPrice: true, paymentFee: true, discountAmount: true, fulfillmentStatus: true, service: { select: { name: true } } } }),
-    prisma.subscription.findMany({ where: { tenantId, createdAt: { gte: start, lte: end }, status: { not: 'canceled' } }, select: { createdAt: true, sellingPrice: true, costPrice: true, service: { select: { name: true } } } }),
+    prisma.subscription.findMany({ where: { tenantId, createdAt: { gte: start, lte: end } }, select: { status: true, createdAt: true, sellingPrice: true, costPrice: true, service: { select: { name: true } } } }),
     prisma.expense.findMany({ where: { tenantId, date: { gte: start, lte: end } }, select: { amount: true, date: true, category: true } }),
     prisma.customer.count({ where: { tenantId, deletedAt: null, createdAt: { gte: start, lte: end } } }),
-    prisma.subscription.count({ where: { tenantId, createdAt: { gte: start, lte: end } } }),
     prisma.paymentRequest.count({ where: { tenantId, createdAt: { gte: start, lte: end }, status: 'approved' } }),
     prisma.customer.count({ where: { tenantId, deletedAt: null } }),
     prisma.subscription.count({ where: { tenantId, status: 'active' } }),
     prisma.order.count({ where: { tenantId, fulfillmentStatus: { in: ['pending', 'processing', 'waiting_customer_data'] } } }),
     prisma.paymentRequest.count({ where: { tenantId, status: 'pending' } }),
     prisma.servicePlan.count({ where: { tenantId, isActive: true, trackInventory: true, stockQuantity: { lte: 0 } } }),
-    prisma.subscription.count({ where: { tenantId, status: 'active', endDate: { gte: new Date(), lte: new Date(Date.now() + 7 * 86400000) } } }),
+    prisma.subscription.count({ where: { tenantId, status: 'active', endDate: { gte: now, lte: new Date(now.getTime() + 7 * 86400000) } } }),
   ]);
+  const subscriptionsCreated = periodSubscriptions.length;
+  const subscriptions = periodSubscriptions.filter((item) => item.status !== 'canceled');
   const standaloneOrders = orders.filter((item) => !item.subscriptionId);
   const revenue = subscriptions.reduce((sum, item) => sum + Number(item.sellingPrice), 0) + standaloneOrders.reduce((sum, item) => sum + Number(item.amount), 0);
   const directCosts = subscriptions.reduce((sum, item) => sum + Number(item.costPrice), 0) + standaloneOrders.reduce((sum, item) => sum + Number(item.costPrice) + Number(item.paymentFee), 0);

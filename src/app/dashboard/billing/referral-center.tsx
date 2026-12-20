@@ -3,6 +3,8 @@
 import { useEffect, useState, useTransition } from 'react';
 import { Check, CheckCircle2, Copy, HandCoins, Landmark, Link2, Loader2, SearchCheck, Send, Users } from 'lucide-react';
 import { checkMyReferralCodeAvailability, getMyReferralCenter, redeemReferralBalanceForSaas, requestReferralPayout, updateMyReferralCode } from '@/app/actions/referrals';
+import { useDashboardUser } from '@/app/dashboard/dashboard-shell';
+import { readClientCache, writeClientCache } from '@/lib/client-cache';
 
 const methodLabel: Record<string, string> = { vodafone_cash: 'فودافون كاش', instapay: 'إنستا باي', bank_transfer: 'تحويل بنكي' };
 
@@ -48,6 +50,8 @@ async function copyText(value: string) {
 }
 
 export default function ReferralCenter() {
+  const currentUser = useDashboardUser();
+  const cacheKey = `referral:${currentUser?.tenantId || 'default'}`;
   const [isPending, startTransition] = useTransition();
   const [data, setData] = useState<ReferralCenterData | null>(null);
   const [notice, setNotice] = useState('');
@@ -65,22 +69,33 @@ export default function ReferralCenter() {
   const refresh = async () => {
     const result = await getMyReferralCenter();
     if (result.success && result.settings && result.program) {
-      applyData({ settings: result.settings, program: result.program, referrals: result.referrals, entries: result.entries });
+      const payload = { settings: result.settings, program: result.program, referrals: result.referrals, entries: result.entries };
+      writeClientCache(cacheKey, payload);
+      applyData(payload);
     }
     else setNotice(result.error || 'تعذر تحميل برنامج الإحالة.');
   };
 
   useEffect(() => {
     let cancelled = false;
-    void getMyReferralCenter().then((result) => {
+    void Promise.resolve().then(async () => {
+      if (cancelled) return;
+      const cached = readClientCache<ReferralCenterData>(cacheKey);
+      if (cached) {
+        applyData(cached.data);
+        if (cached.isFresh) return;
+      }
+      const result = await getMyReferralCenter();
       if (cancelled) return;
       if (result.success && result.settings && result.program) {
-        applyData({ settings: result.settings, program: result.program, referrals: result.referrals, entries: result.entries });
+        const payload = { settings: result.settings, program: result.program, referrals: result.referrals, entries: result.entries };
+        writeClientCache(cacheKey, payload);
+        applyData(payload);
       }
       else setNotice(result.error || 'تعذر تحميل برنامج الإحالة.');
     });
     return () => { cancelled = true; };
-  }, []);
+  }, [cacheKey]);
 
   const shareLink = data?.program?.link
     ? (data.program.link.startsWith('http') ? data.program.link : `${window.location.origin}${data.program.registrationPath || data.program.link}`)

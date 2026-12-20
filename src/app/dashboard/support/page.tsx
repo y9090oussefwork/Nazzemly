@@ -5,10 +5,14 @@ import { FormEvent, useEffect, useState, useTransition } from 'react';
 import { CheckCircle2, Clock3, LifeBuoy, MessageSquareText, Plus, Send } from 'lucide-react';
 import { createSupportTicket, getMySupportTickets, replySupportTicket } from '@/app/actions/support-actions';
 import HelpTip from '@/app/dashboard/help-tip';
+import { useDashboardUser } from '@/app/dashboard/dashboard-shell';
+import { readClientCache, writeClientCache } from '@/lib/client-cache';
 
 const inputClass = 'w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-3 text-sm outline-none transition-colors duration-150 placeholder:text-zinc-600 focus:border-emerald-500/70';
 
 export default function SupportPage() {
+  const currentUser = useDashboardUser();
+  const cacheKey = `support:${currentUser?.tenantId || 'default'}`;
   const [tickets, setTickets] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState('');
@@ -16,13 +20,28 @@ export default function SupportPage() {
   const [form, setForm] = useState({ subject: '', category: 'general', priority: 'normal', message: '' });
   const [replies, setReplies] = useState<Record<string, string>>({});
 
-  const refresh = async () => {
+  const fetchTickets = async (silent = false) => {
+    if (!silent) setLoading(true);
     const result = await getMySupportTickets();
-    if (result.success) setTickets(result.tickets);
-    else setNotice(result.error || 'تعذر تحميل الرسائل.');
+    if (result.success) {
+      writeClientCache(cacheKey, result.tickets);
+      setTickets(result.tickets);
+    } else {
+      setNotice(result.error || 'تعذر تحميل الرسائل.');
+    }
     setLoading(false);
   };
-  useEffect(() => { void refresh(); }, []);
+  const refresh = async () => { await fetchTickets(false); };
+  useEffect(() => {
+    const cached = readClientCache<any[]>(cacheKey);
+    if (cached) {
+      setTickets(cached.data);
+      setLoading(false);
+      if (cached.isFresh) return;
+    }
+    void fetchTickets(Boolean(cached));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cacheKey]);
 
   const create = (event: FormEvent) => {
     event.preventDefault();
