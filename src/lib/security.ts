@@ -84,6 +84,29 @@ function encryptionKey(): Buffer {
   return crypto.createHash('sha256').update(source).digest();
 }
 
+export function isEncryptionConfigured(): boolean {
+  const source = process.env.APP_ENCRYPTION_KEY;
+  return Boolean(source && source.length >= 32);
+}
+
+export function tryEncryptOwnerCredential(plaintext: string): string | null {
+  if (!isEncryptionConfigured() || !plaintext) return null;
+  try {
+    return encryptSecret(plaintext);
+  } catch {
+    return null;
+  }
+}
+
+export function tryDecryptOwnerCredential(payload: string | null | undefined): string | null {
+  if (!payload || !isEncryptionConfigured()) return null;
+  try {
+    return decryptSecret(payload);
+  } catch {
+    return null;
+  }
+}
+
 export function encryptSecret(plaintext: string): string {
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', encryptionKey(), iv);

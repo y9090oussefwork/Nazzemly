@@ -1,60 +1,266 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
 
-import Link from 'next/link';
+import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState, useTransition } from 'react';
-import { ArrowRight, CheckCircle2, RefreshCw, Send, Store } from 'lucide-react';
+import { CheckCircle2, Send, Store } from 'lucide-react';
 import { getCurrentUser } from '@/app/actions/auth';
-import { getPlatformSupportTickets, replyPlatformSupportTicket, setPlatformTicketStatus } from '@/app/actions/support-actions';
+import { getOwnerShellSummary } from '@/app/actions/superadmin';
+import {
+  getPlatformSupportTickets,
+  replyPlatformSupportTicket,
+  setPlatformTicketStatus,
+} from '@/app/actions/support-actions';
+import { AdminShell, AdminShellBadges, AdminToast } from '@/components/admin/admin-shell';
+
+const STATUS_LABELS: Record<string, string> = {
+  open: 'مفتوحة',
+  in_progress: 'قيد العمل',
+  answered: 'تم الرد',
+  closed: 'مغلقة',
+};
+
+const PRIORITY_LABELS: Record<string, string> = {
+  low: 'منخفضة',
+  normal: 'عادية',
+  high: 'عالية',
+  urgent: 'عاجلة',
+};
 
 export default function AdminSupportPage() {
   const router = useRouter();
+  const [currentUser, setCurrentUser] = useState<any>(null);
   const [tickets, setTickets] = useState<any[]>([]);
+  const [badges, setBadges] = useState<AdminShellBadges>({});
   const [loading, setLoading] = useState(true);
-  const [notice, setNotice] = useState('');
+  const [toast, setToast] = useState<AdminToast | null>(null);
+  const [filter, setFilter] = useState<'all' | 'awaiting' | 'open' | 'closed'>('all');
   const [replies, setReplies] = useState<Record<string, string>>({});
   const [isPending, startTransition] = useTransition();
 
-  const refresh = async () => {
-    const result = await getPlatformSupportTickets();
+  const notify = useCallback((type: AdminToast['type'], message: string) => {
+    setToast({ type, message });
+  }, []);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    const [result, summaryRes] = await Promise.all([
+      getPlatformSupportTickets(),
+      getOwnerShellSummary(),
+    ]);
     if (result.success) setTickets(result.tickets);
-    else setNotice(result.error || 'تعذر تحميل التذاكر.');
+    else notify('error', result.error || 'تعذر تحميل التذاكر.');
+    if (summaryRes.success) setBadges(summaryRes.summary);
     setLoading(false);
-  };
+  }, [notify]);
+
   useEffect(() => {
     void getCurrentUser().then((user) => {
       if (!user || user.role !== 'super_admin') router.replace('/login');
-      else void refresh();
+      else {
+        setCurrentUser(user);
+        void refresh();
+      }
     });
-  }, [router]);
+  }, [router, refresh]);
 
-  const reply = (ticketId: string) => startTransition(async () => {
-    const result = await replyPlatformSupportTicket({ ticketId, message: replies[ticketId] || '' });
-    setNotice(result.success ? 'تم إرسال الرد إلى التاجر.' : result.error || 'تعذر إرسال الرد.');
-    if (result.success) { setReplies((current) => ({ ...current, [ticketId]: '' })); await refresh(); }
-  });
-  const changeStatus = (ticketId: string, status: 'open' | 'in_progress' | 'answered' | 'closed') => startTransition(async () => {
-    const result = await setPlatformTicketStatus({ ticketId, status });
-    setNotice(result.success ? 'تم تحديث حالة التذكرة.' : result.error || 'تعذر التحديث.');
-    if (result.success) await refresh();
-  });
+  const reply = (ticketId: string) =>
+    startTransition(async () => {
+      const result = await replyPlatformSupportTicket({
+        ticketId,
+        message: replies[ticketId] || '',
+      });
+      if (result.success) {
+        notify('success', 'تم إرسال الرد إلى التاجر.');
+        setReplies((current) => ({ ...current, [ticketId]: '' }));
+        await refresh();
+      } else {
+        notify('error', result.error || 'تعذر إرسال الرد.');
+      }
+    });
+
+  const changeStatus = (ticketId: string, status: 'open' | 'in_progress' | 'answered' | 'closed') =>
+    startTransition(async () => {
+      const result = await setPlatformTicketStatus({ ticketId, status });
+      if (result.success) {
+        notify('success', 'تم تحديث حالة التذكرة.');
+        await refresh();
+      } else {
+        notify('error', result.error || 'تعذر التحديث.');
+      }
+    });
 
   const openCount = tickets.filter((ticket) => ticket.status !== 'closed').length;
-  const awaitingCount = tickets.filter((ticket) => ticket.lastReplyBy === 'merchant' && ticket.status !== 'closed').length;
+  const awaitingCount = tickets.filter(
+    (ticket) => ticket.lastReplyBy === 'merchant' && ticket.status !== 'closed',
+  ).length;
 
-  return <main dir="rtl" className="min-h-screen bg-zinc-950 px-4 py-6 text-zinc-100 sm:px-6 lg:px-10">
-    <section className="mx-auto max-w-7xl space-y-6">
-      <header className="flex flex-col gap-4 border-b border-zinc-800 pb-6 sm:flex-row sm:items-end sm:justify-between"><div><Link href="/admin" className="mb-4 inline-flex items-center gap-2 text-sm font-bold text-zinc-400 hover:text-emerald-300"><ArrowRight className="h-4 w-4" />لوحة مالك المنصة</Link><p className="text-sm font-bold text-emerald-400">مركز خدمة التجار</p><h1 className="mt-2 text-3xl font-black">تذاكر الدعم الداخلية</h1></div><button onClick={() => void refresh()} className="inline-flex items-center justify-center gap-2 rounded-xl border border-zinc-700 px-4 py-3 text-sm font-bold hover:bg-zinc-900"><RefreshCw className="h-4 w-4" />تحديث</button></header>
-      {notice ? <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-4 py-3 text-sm">{notice}</div> : null}
-      <div className="grid gap-3 sm:grid-cols-3"><div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4"><span className="text-sm text-zinc-500">كل التذاكر</span><b className="mt-2 block text-3xl">{tickets.length}</b></div><div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4"><span className="text-sm text-zinc-500">مفتوحة</span><b className="mt-2 block text-3xl text-amber-300">{openCount}</b></div><div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4"><span className="text-sm text-zinc-500">تحتاج ردك</span><b className="mt-2 block text-3xl text-emerald-300">{awaitingCount}</b></div></div>
-      {loading ? <div className="rounded-2xl border border-zinc-800 p-12 text-center text-zinc-500">جارٍ تحميل تذاكر التجار…</div> : <div className="space-y-4">{tickets.map((ticket) => <details key={ticket.id} open={ticket.lastReplyBy === 'merchant' && ticket.status !== 'closed'} className="overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900/60 open:border-emerald-500/30">
-        <summary className="flex cursor-pointer list-none flex-col gap-3 p-5 lg:flex-row lg:items-center lg:justify-between"><div><div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-black">{ticket.subject}</h2><span className={`rounded-full px-2.5 py-1 text-[11px] font-black ${ticket.lastReplyBy === 'merchant' && ticket.status !== 'closed' ? 'bg-amber-500/10 text-amber-300' : 'bg-zinc-800 text-zinc-400'}`}>{ticket.status}</span><span className="rounded-full bg-red-500/10 px-2.5 py-1 text-[11px] text-red-300">{ticket.priority}</span></div><p className="mt-2 flex items-center gap-2 text-sm text-zinc-400"><Store className="h-4 w-4" />{ticket.tenant.storeName} · بواسطة {ticket.createdBy.fullName || ticket.createdBy.username}</p></div><span className="text-xs text-zinc-500">آخر تحديث {new Date(ticket.lastReplyAt).toLocaleString('ar-EG')}</span></summary>
-        <div className="border-t border-zinc-800 p-5"><div className="space-y-3">{ticket.messages.map((message: any) => <div key={message.id} className={`max-w-[90%] rounded-2xl p-4 text-sm leading-7 ${message.senderType === 'platform' ? 'ml-auto bg-emerald-500/10' : 'mr-auto bg-zinc-950'}`}><p className="mb-1 text-xs font-black text-zinc-500">{message.senderType === 'platform' ? 'فريق المنصة' : ticket.tenant.storeName} · {new Date(message.createdAt).toLocaleString('ar-EG')}</p>{message.message}</div>)}</div>
-          <div className="mt-5 grid gap-3 lg:grid-cols-[1fr_auto]"><textarea rows={3} value={replies[ticket.id] || ''} onChange={(event) => setReplies((current) => ({ ...current, [ticket.id]: event.target.value }))} className="w-full rounded-xl border border-zinc-800 bg-zinc-950 p-3 text-sm outline-none focus:border-emerald-500" placeholder="اكتب ردك للتاجر…" /><button disabled={isPending || !(replies[ticket.id] || '').trim()} onClick={() => reply(ticket.id)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 py-3 text-sm font-black text-zinc-950 disabled:opacity-50"><Send className="h-4 w-4" />إرسال الرد</button></div>
-          <div className="mt-3 flex flex-wrap gap-2">{(['open', 'in_progress', 'answered', 'closed'] as const).map((status) => <button key={status} disabled={isPending || ticket.status === status} onClick={() => changeStatus(ticket.id, status)} className="rounded-xl border border-zinc-700 px-3 py-2 text-xs font-bold disabled:border-emerald-500/30 disabled:text-emerald-300">{status === 'open' ? 'مفتوحة' : status === 'in_progress' ? 'قيد العمل' : status === 'answered' ? 'تم الرد' : 'إغلاق التذكرة'}</button>)}</div>
+  const filteredTickets = useMemo(() => {
+    if (filter === 'awaiting') {
+      return tickets.filter((t) => t.lastReplyBy === 'merchant' && t.status !== 'closed');
+    }
+    if (filter === 'open') return tickets.filter((t) => t.status !== 'closed');
+    if (filter === 'closed') return tickets.filter((t) => t.status === 'closed');
+    return tickets;
+  }, [tickets, filter]);
+
+  return (
+    <AdminShell
+      activeSection="support"
+      title="مركز دعم التجار"
+      subtitle="متابعة تذاكر التجار والرد السريع عليها وتحديث حالتها."
+      username={currentUser?.username}
+      badges={badges}
+      loading={loading}
+      onRefresh={() => void refresh()}
+      toast={toast}
+      onDismissToast={() => setToast(null)}
+    >
+      <div className="space-y-5">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div className="rounded-xl border border-white/10 bg-[#0b1612] p-4">
+            <span className="text-xs font-bold text-zinc-400">إجمالي التذاكر</span>
+            <b className="mt-2 block text-2xl font-black tabular-nums text-white">{tickets.length}</b>
+          </div>
+          <div className="rounded-xl border border-white/10 bg-[#0b1612] p-4">
+            <span className="text-xs font-bold text-zinc-400">مفتوحة</span>
+            <b className="mt-2 block text-2xl font-black tabular-nums text-amber-300">{openCount}</b>
+          </div>
+          <div className="rounded-xl border border-white/10 bg-[#0b1612] p-4">
+            <span className="text-xs font-bold text-zinc-400">تحتاج ردك الآن</span>
+            <b className="mt-2 block text-2xl font-black tabular-nums text-emerald-300">{awaitingCount}</b>
+          </div>
         </div>
-      </details>)}{!tickets.length ? <div className="rounded-2xl border border-dashed border-zinc-800 p-14 text-center text-zinc-500"><CheckCircle2 className="mx-auto mb-3 h-9 w-9 text-emerald-400" />لا توجد تذاكر دعم حالياً.</div> : null}</div>}
-    </section>
-  </main>;
+
+        {/* Filter Bar */}
+        <div className="flex flex-wrap gap-1.5 rounded-xl border border-white/10 bg-[#0b1612] p-1 w-fit">
+          {(
+            [
+              ['all', `الكل (${tickets.length})`],
+              ['awaiting', `تحتاج ردك (${awaitingCount})`],
+              ['open', `مفتوحة (${openCount})`],
+              ['closed', 'مغلقة'],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setFilter(key)}
+              className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
+                filter === key ? 'bg-emerald-400 text-[#062116]' : 'text-zinc-300 hover:text-white'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {loading ? (
+          <div className="rounded-xl border border-white/10 bg-[#0b1612] p-12 text-center text-xs text-zinc-400">
+            جارٍ تحميل تذاكر التجار…
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {filteredTickets.map((ticket) => (
+              <details
+                key={ticket.id}
+                open={ticket.lastReplyBy === 'merchant' && ticket.status !== 'closed'}
+                className="overflow-hidden rounded-xl border border-white/10 bg-[#0b1612] open:border-emerald-400/35"
+              >
+                <summary className="flex cursor-pointer list-none flex-col gap-3 p-4 lg:flex-row lg:items-center lg:justify-between">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-sm font-black text-white">{ticket.subject}</h2>
+                      <span
+                        className={`rounded-md px-2 py-0.5 text-[10px] font-black ${
+                          ticket.lastReplyBy === 'merchant' && ticket.status !== 'closed'
+                            ? 'bg-amber-400/15 text-amber-200'
+                            : 'bg-white/[0.06] text-zinc-300'
+                        }`}
+                      >
+                        {STATUS_LABELS[ticket.status] || ticket.status}
+                      </span>
+                      <span className="rounded-md bg-rose-400/15 px-2 py-0.5 text-[10px] font-bold text-rose-200">
+                        {PRIORITY_LABELS[ticket.priority] || ticket.priority}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 flex items-center gap-2 text-xs text-zinc-400">
+                      <Store className="h-3.5 w-3.5 text-emerald-300" />
+                      {ticket.tenant.storeName} · بواسطة {ticket.createdBy.fullName || ticket.createdBy.username}
+                    </p>
+                  </div>
+                  <span className="text-[11px] text-zinc-400">
+                    آخر تحديث {new Date(ticket.lastReplyAt).toLocaleString('ar-EG')}
+                  </span>
+                </summary>
+
+                <div className="border-t border-white/10 p-4">
+                  <div className="space-y-2.5">
+                    {ticket.messages.map((message: any) => (
+                      <div
+                        key={message.id}
+                        className={`max-w-[90%] rounded-xl p-3.5 text-xs leading-6 ${
+                          message.senderType === 'platform'
+                            ? 'ml-auto border border-emerald-400/20 bg-emerald-400/10 text-emerald-50'
+                            : 'mr-auto border border-white/10 bg-[#07110e] text-zinc-100'
+                        }`}
+                      >
+                        <p className="mb-1 text-[10px] font-black text-zinc-400">
+                          {message.senderType === 'platform' ? 'فريق المنصة' : ticket.tenant.storeName} ·{' '}
+                          {new Date(message.createdAt).toLocaleString('ar-EG')}
+                        </p>
+                        {message.message}
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="mt-4 grid gap-2.5 lg:grid-cols-[1fr_auto]">
+                    <textarea
+                      rows={3}
+                      value={replies[ticket.id] || ''}
+                      onChange={(event) =>
+                        setReplies((current) => ({ ...current, [ticket.id]: event.target.value }))
+                      }
+                      className="w-full rounded-xl border border-white/10 bg-[#07110e] p-3 text-xs text-white outline-none focus:border-emerald-400"
+                      placeholder="اكتب ردك للتاجر…"
+                    />
+                    <button
+                      type="button"
+                      disabled={isPending || !(replies[ticket.id] || '').trim()}
+                      onClick={() => reply(ticket.id)}
+                      className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-400 px-5 py-3 text-xs font-black text-[#062116] hover:bg-emerald-300 disabled:opacity-50"
+                    >
+                      <Send className="h-4 w-4" />
+                      إرسال الرد
+                    </button>
+                  </div>
+
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {(['open', 'in_progress', 'answered', 'closed'] as const).map((status) => (
+                      <button
+                        key={status}
+                        type="button"
+                        disabled={isPending || ticket.status === status}
+                        onClick={() => changeStatus(ticket.id, status)}
+                        className="rounded-lg border border-white/15 px-3 py-1.5 text-[11px] font-bold text-zinc-200 hover:bg-white/5 disabled:border-emerald-400/40 disabled:text-emerald-300"
+                      >
+                        {STATUS_LABELS[status]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </details>
+            ))}
+
+            {!filteredTickets.length ? (
+              <div className="rounded-xl border border-dashed border-white/15 bg-[#0b1612] p-12 text-center text-xs text-zinc-400">
+                <CheckCircle2 className="mx-auto mb-3 h-8 w-8 text-emerald-400" />
+                لا توجد تذاكر دعم في هذا القسم حالياً.
+              </div>
+            ) : null}
+          </div>
+        )}
+      </div>
+    </AdminShell>
+  );
 }

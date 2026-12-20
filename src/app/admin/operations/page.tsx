@@ -1,87 +1,148 @@
-/* eslint-disable @typescript-eslint/no-explicit-any, react-hooks/set-state-in-effect, react-hooks/exhaustive-deps */
+/* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
 
-import { FormEvent, useEffect, useState, useTransition } from 'react';
-import Link from 'next/link';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { ScrollText, Search } from 'lucide-react';
 import { getCurrentUser } from '@/app/actions/auth';
-import { getPlatformAuditLogs, getPlans, savePlan } from '@/app/actions/superadmin';
+import {
+  getOwnerShellSummary,
+  getPlans,
+  getPlatformAuditLogs,
+} from '@/app/actions/superadmin';
+import { AdminShell, AdminShellBadges, AdminToast } from '@/components/admin/admin-shell';
+import { AdminPlanItem, PlanEditorSection } from '@/components/admin/plan-editor-section';
+import { formatAuditAction } from '@/lib/plan-limits';
 
 export default function OwnerOperationsPage() {
   const router = useRouter();
-  const [isPending, startTransition] = useTransition();
-  const [plans, setPlans] = useState<any[]>([]);
+  const [currentUser, setCurrentUser] = useState<any>(null);
+  const [plans, setPlans] = useState<AdminPlanItem[]>([]);
   const [logs, setLogs] = useState<any[]>([]);
-  const [notice, setNotice] = useState('');
-  const [form, setForm] = useState({
-    code: '', name: '', priceMonthly: '', priceYearly: '',
-    maxUsers: '3', maxCustomers: '500', maxMessages: '5000', features: '',
-  });
+  const [badges, setBadges] = useState<AdminShellBadges>({});
+  const [loading, setLoading] = useState(true);
+  const [toast, setToast] = useState<AdminToast | null>(null);
+  const [logSearch, setLogSearch] = useState('');
 
-  const refresh = async () => {
-    const [user, planResult, auditResult] = await Promise.all([getCurrentUser(), getPlans(), getPlatformAuditLogs()]);
-    if (!user || user.role !== 'super_admin') {
-      router.replace('/login');
-      return;
-    }
+  const notify = useCallback((type: AdminToast['type'], message: string) => {
+    setToast({ type, message });
+  }, []);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    const [planResult, auditResult, summaryRes] = await Promise.all([
+      getPlans(),
+      getPlatformAuditLogs(),
+      getOwnerShellSummary(),
+    ]);
     if (planResult.success) setPlans(planResult.plans);
     if (auditResult.success) setLogs(auditResult.logs);
-    const error = !planResult.success ? planResult.error : !auditResult.success ? auditResult.error : '';
-    if (error) setNotice(error || '');
-  };
+    if (summaryRes.success) setBadges(summaryRes.summary);
+    const err = !planResult.success
+      ? planResult.error
+      : !auditResult.success
+        ? auditResult.error
+        : '';
+    if (err) notify('error', err);
+    setLoading(false);
+  }, [notify]);
 
-  useEffect(() => { void refresh(); }, []);
-
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    startTransition(async () => {
-      const result = await savePlan({
-        code: form.code,
-        name: form.name,
-        priceMonthly: Number(form.priceMonthly),
-        priceYearly: form.priceYearly ? Number(form.priceYearly) : null,
-        maxUsers: Number(form.maxUsers),
-        maxCustomers: Number(form.maxCustomers),
-        maxMessages: Number(form.maxMessages),
-        features: form.features.split(',').map((item) => item.trim()).filter(Boolean),
-      });
-      setNotice(result.success ? 'تم حفظ الباقة.' : result.error || 'تعذر حفظ الباقة.');
-      if (result.success) {
-        setForm({ code: '', name: '', priceMonthly: '', priceYearly: '', maxUsers: '3', maxCustomers: '500', maxMessages: '5000', features: '' });
-        await refresh();
+  useEffect(() => {
+    void getCurrentUser().then((user) => {
+      if (!user || user.role !== 'super_admin') {
+        router.replace('/login');
+      } else {
+        setCurrentUser(user);
+        void refresh();
       }
     });
-  };
+  }, [router, refresh]);
+
+  const filteredLogs = useMemo(() => {
+    const q = logSearch.trim().toLowerCase();
+    if (!q) return logs;
+    return logs.filter((log) => {
+      const actionLabel = formatAuditAction(log.action).toLowerCase();
+      return (
+        actionLabel.includes(q) ||
+        String(log.action || '').toLowerCase().includes(q) ||
+        String(log.tenant?.storeName || '').toLowerCase().includes(q) ||
+        String(log.user?.username || '').toLowerCase().includes(q) ||
+        String(log.entityType || '').toLowerCase().includes(q)
+      );
+    });
+  }, [logs, logSearch]);
 
   return (
-    <main dir="rtl" className="min-h-screen bg-zinc-950 p-5 text-zinc-100 md:p-10">
-      <div className="mx-auto max-w-7xl">
-        <header className="mb-8 flex flex-wrap items-center justify-between gap-4 border-b border-zinc-800 pb-6">
-          <div><p className="text-sm text-emerald-400">مالك المنصة</p><h1 className="text-3xl font-black">الباقات والحوكمة</h1></div>
-          <Link href="/admin" className="rounded-xl border border-zinc-700 px-4 py-2 text-sm font-bold hover:bg-zinc-900">العودة للوحة المالك</Link>
-        </header>
-        {notice && <p className="mb-5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm">{notice}</p>}
-        <section className="grid gap-6 lg:grid-cols-3">
-          <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5 lg:col-span-2">
-            <h2 className="mb-4 text-xl font-black">الباقات المنشورة</h2>
-            <div className="space-y-3">{plans.map((plan) => <article key={plan.id} className="rounded-xl border border-zinc-800 p-4"><div className="flex items-center justify-between"><div><p className="font-bold">{plan.name} <span className="text-xs text-zinc-500">({plan.code})</span></p><p className="text-sm text-zinc-400">{plan.priceMonthly} EGP شهرياً · {plan.maxUsers} مستخدمين · {plan.maxCustomers} عميل</p></div><span className={plan.isActive ? 'text-emerald-400' : 'text-red-400'}>{plan.isActive ? 'نشطة' : 'موقوفة'}</span></div><p className="mt-2 text-xs text-zinc-500">{plan.features.join('، ')}</p></article>)}</div>
+    <AdminShell
+      activeSection="operations"
+      title="الباقات وسجل التدقيق"
+      subtitle="التحكم الكامل في الباقات ومراقبة جميع العمليات الحساسة على مستوى المنصة."
+      username={currentUser?.username}
+      badges={badges}
+      loading={loading}
+      onRefresh={() => void refresh()}
+      toast={toast}
+      onDismissToast={() => setToast(null)}
+    >
+      <div className="space-y-8">
+        <PlanEditorSection plans={plans} onChanged={refresh} onNotify={notify} />
+
+        {/* Audit Logs */}
+        <section className="rounded-xl border border-white/10 bg-[#0b1612] p-5">
+          <div className="flex flex-col gap-3 border-b border-white/10 pb-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="flex items-center gap-2 text-base font-black text-white">
+                <ScrollText className="h-5 w-5 text-emerald-300" />
+                سجل التدقيق على مستوى المنصة
+              </h2>
+              <p className="mt-0.5 text-xs text-zinc-400">
+                عرض آخر {filteredLogs.length} عملية مسجّلة عبر جميع المتاجر والمالك.
+              </p>
+            </div>
+            <label className="relative block sm:w-72">
+              <Search className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+              <input
+                value={logSearch}
+                onChange={(e) => setLogSearch(e.target.value)}
+                placeholder="فلترة بالحدث، المتجر، أو المستخدم..."
+                className="min-h-10 w-full rounded-lg border border-white/10 bg-[#07110e] pr-9 pl-3 text-xs font-bold text-white outline-none focus:border-emerald-400"
+              />
+            </label>
           </div>
-          <form onSubmit={submit} className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5">
-            <h2 className="mb-4 text-lg font-black">باقة جديدة</h2>
-            <input required value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} placeholder="رمز الباقة: pro" className="mb-3 w-full rounded-xl bg-zinc-950 p-3 text-sm" />
-            <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="اسم الباقة" className="mb-3 w-full rounded-xl bg-zinc-950 p-3 text-sm" />
-            <input required type="number" min="1" value={form.priceMonthly} onChange={(e) => setForm({ ...form, priceMonthly: e.target.value })} placeholder="السعر الشهري" className="mb-3 w-full rounded-xl bg-zinc-950 p-3 text-sm" />
-            <input type="number" min="1" value={form.priceYearly} onChange={(e) => setForm({ ...form, priceYearly: e.target.value })} placeholder="السعر السنوي (اختياري)" className="mb-3 w-full rounded-xl bg-zinc-950 p-3 text-sm" />
-            <div className="grid grid-cols-3 gap-2"><input type="number" min="1" value={form.maxUsers} onChange={(e) => setForm({ ...form, maxUsers: e.target.value })} placeholder="مستخدمون" className="mb-3 w-full rounded-xl bg-zinc-950 p-3 text-sm" /><input type="number" min="1" value={form.maxCustomers} onChange={(e) => setForm({ ...form, maxCustomers: e.target.value })} placeholder="عملاء" className="mb-3 w-full rounded-xl bg-zinc-950 p-3 text-sm" /><input type="number" min="0" value={form.maxMessages} onChange={(e) => setForm({ ...form, maxMessages: e.target.value })} placeholder="رسائل" className="mb-3 w-full rounded-xl bg-zinc-950 p-3 text-sm" /></div>
-            <textarea value={form.features} onChange={(e) => setForm({ ...form, features: e.target.value })} placeholder="المزايا مفصولة بفاصلة" className="mb-3 min-h-24 w-full rounded-xl bg-zinc-950 p-3 text-sm" />
-            <button disabled={isPending} className="w-full rounded-xl bg-emerald-600 p-3 text-sm font-bold">حفظ الباقة</button>
-          </form>
-        </section>
-        <section className="mt-6 rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5">
-          <h2 className="mb-4 text-xl font-black">سجل التدقيق على مستوى المنصة</h2>
-          <div className="space-y-2">{logs.map((log) => <article key={log.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-800 p-3 text-sm"><div><p className="font-bold">{log.action}</p><p className="text-zinc-500">{log.tenant?.storeName || 'المنصة'} · {log.user?.username || 'النظام'} · {new Date(log.createdAt).toLocaleString('ar-EG')}</p></div><span className="text-xs text-zinc-500">{log.entityType}</span></article>)}</div>
+
+          <div className="mt-4 divide-y divide-white/8">
+            {filteredLogs.slice(0, 80).map((log) => (
+              <article
+                key={log.id}
+                className="flex flex-wrap items-center justify-between gap-3 py-3 text-xs"
+              >
+                <div>
+                  <p className="font-black text-white">{formatAuditAction(log.action)}</p>
+                  <p className="mt-1 text-[11px] text-zinc-400">
+                    {log.tenant?.storeName || 'المنصة'} ·{' '}
+                    <span dir="ltr" className="font-mono">
+                      {log.user?.username ? `@${log.user.username}` : 'النظام'}
+                    </span>{' '}
+                    · {new Date(log.createdAt).toLocaleString('ar-EG')}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="rounded bg-white/[0.05] px-2 py-0.5 font-mono text-[10px] text-zinc-300">
+                    {log.action}
+                  </span>
+                  <span className="rounded border border-white/10 px-2 py-0.5 text-[10px] font-bold text-zinc-400">
+                    {log.entityType}
+                  </span>
+                </div>
+              </article>
+            ))}
+            {!filteredLogs.length ? (
+              <p className="py-8 text-center text-xs text-zinc-400">لا توجد سجلات مطابقة.</p>
+            ) : null}
+          </div>
         </section>
       </div>
-    </main>
+    </AdminShell>
   );
 }

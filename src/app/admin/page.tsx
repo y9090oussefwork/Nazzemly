@@ -1,70 +1,199 @@
-/* eslint-disable @typescript-eslint/no-explicit-any, react-hooks/set-state-in-effect, react-hooks/immutability */
+/* eslint-disable @typescript-eslint/no-explicit-any, react-hooks/set-state-in-effect */
 'use client';
 
-import { useState, useEffect, useTransition } from 'react';
+import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { getCurrentUser, logoutMerchant } from '@/app/actions/auth';
 import {
-  getSystemStats,
-  getMerchants,
-  createMerchant,
-  updateMerchantSaaS,
-  getSaaSPayments,
-  approveSaaSPayment,
-  rejectSaaSPayment,
-} from '@/app/actions/superadmin';
-import { getReferralAdminOverview, reviewReferralPayout, updateReferralSettings } from '@/app/actions/referrals';
-import {
-  LayoutDashboard,
+  AlertTriangle,
+  Bot,
+  CalendarClock,
+  Check,
+  Coins,
+  Copy,
+  Edit3,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  HandCoins,
+  Infinity as InfinityIcon,
+  KeyRound,
+  LifeBuoy,
+  Loader2,
+  Plus,
+  Search,
+  Send,
+  Share2,
+  ShieldAlert,
+  TrendingUp,
+  UserCheck,
   Users,
   Wallet,
-  Plus,
-  Edit,
-  RefreshCw,
-  LogOut,
-  ShieldCheck,
-  Check,
   X,
-  Loader2,
-  Coins,
-  LifeBuoy,
-  Menu,
-  HandCoins,
-  Send,
 } from 'lucide-react';
+import { getCurrentUser } from '@/app/actions/auth';
+import {
+  approveSaaSPayment,
+  createMerchant,
+  getMerchants,
+  getPlans,
+  getSaaSPayments,
+  getSystemStats,
+  rejectSaaSPayment,
+  updateMerchantSaaS,
+} from '@/app/actions/superadmin';
+import {
+  getReferralAdminOverview,
+  reviewReferralPayout,
+  updateReferralSettings,
+} from '@/app/actions/referrals';
+import { AdminShell, AdminToast } from '@/components/admin/admin-shell';
+import { AdminPlanItem, PlanEditorSection } from '@/components/admin/plan-editor-section';
+import { MerchantCredentialsModal } from '@/components/admin/merchant-credentials-modal';
+import {
+  buildMerchantLoginShareText,
+  formatLimitNumber,
+  generateStrongPassword,
+  isUnlimited,
+  UNLIMITED_LIMIT,
+} from '@/lib/plan-limits';
+
+type MainTab = 'stats' | 'merchants' | 'plans' | 'payments' | 'referrals';
 
 export default function SuperAdminPage() {
   const router = useRouter();
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'stats' | 'merchants' | 'payments' | 'referrals'>('stats');
+  const [activeTab, setActiveTab] = useState<MainTab>('stats');
   const [isPending, startTransition] = useTransition();
   const [mounted, setMounted] = useState(false);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [toast, setToast] = useState<AdminToast | null>(null);
 
-  // System data states
+  // Core data
   const [stats, setStats] = useState<any>(null);
   const [merchants, setMerchants] = useState<any[]>([]);
+  const [plans, setPlans] = useState<AdminPlanItem[]>([]);
   const [payments, setPayments] = useState<any[]>([]);
   const [referrals, setReferrals] = useState<any>(null);
-  const [referralForm, setReferralForm] = useState({ enabled: true, rate: 10, minimumPayout: 100, firstMonthDiscountAmount: 0 });
+  const [encryptionReady, setEncryptionReady] = useState(true);
 
-  // Modal states
-  const [modalType, setModalType] = useState<'create' | 'edit' | null>(null);
+  // Filters
+  const [merchantSearch, setMerchantSearch] = useState('');
+  const [merchantStatusFilter, setMerchantStatusFilter] = useState<'all' | 'active' | 'expired' | 'suspended'>('all');
+  const [merchantPlanFilter, setMerchantPlanFilter] = useState<string>('all');
+  const [paymentStatusFilter, setPaymentStatusFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
+
+  // Referral form
+  const [referralForm, setReferralForm] = useState({
+    enabled: true,
+    rate: 10,
+    minimumPayout: 100,
+    firstMonthDiscountAmount: 0,
+  });
+
+  // Modals
+  const [modalType, setModalType] = useState<'create' | 'edit' | 'created_creds' | null>(null);
   const [selectedMerchant, setSelectedMerchant] = useState<any>(null);
+  const [credentialsMerchantId, setCredentialsMerchantId] = useState<string | null>(null);
+  const [createdCredentials, setCreatedCredentials] = useState<{
+    storeName: string;
+    username: string;
+    password: string;
+    savedEncrypted: boolean;
+  } | null>(null);
 
-  // Form states
-  const [createForm, setCreateForm] = useState({ storeName: '', usernameInput: '', passwordInput: '', referralCode: '' });
-  const [editForm, setEditForm] = useState({ plan: 'basic', status: 'active', expiry: '', balance: 0 });
+  // Payment / Payout action modals (replaces prompt/confirm)
+  const [paymentActionModal, setPaymentActionModal] = useState<{
+    id: string;
+    storeName: string;
+    amount: number;
+    mode: 'approve' | 'reject';
+  } | null>(null);
+  const [paymentActionNote, setPaymentActionNote] = useState('');
 
-  useEffect(() => {
-    setMounted(true);
+  const [payoutActionModal, setPayoutActionModal] = useState<{
+    id: string;
+    storeName: string;
+    amount: number;
+    status: 'paid' | 'rejected';
+  } | null>(null);
+  const [payoutActionNote, setPayoutActionNote] = useState('');
+
+  // Merchant forms
+  const [createForm, setCreateForm] = useState({
+    storeName: '',
+    usernameInput: '',
+    passwordInput: '',
+    planCode: 'basic',
+    trialDays: 14,
+    referralCode: '',
+  });
+  const [showCreatePassword, setShowCreatePassword] = useState(false);
+
+  const [editForm, setEditForm] = useState({
+    storeName: '',
+    plan: 'basic',
+    status: 'active',
+    expiry: '',
+    balance: 0,
+    useCustomLimits: false,
+    maxCustomers: '500',
+    maxCustomersUnlimited: false,
+    maxUsers: '3',
+    maxUsersUnlimited: false,
+  });
+
+  const notify = useCallback((type: AdminToast['type'], message: string) => {
+    setToast({ type, message });
   }, []);
 
   useEffect(() => {
+    setMounted(true);
+    if (typeof window !== 'undefined') {
+      const tab = new URLSearchParams(window.location.search).get('tab');
+      if (tab === 'stats' || tab === 'merchants' || tab === 'plans' || tab === 'payments' || tab === 'referrals') {
+        setActiveTab(tab);
+      }
+    }
+  }, []);
+
+  const refreshAllData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [statsRes, merchRes, plansRes, payRes, referralRes] = await Promise.all([
+        getSystemStats(),
+        getMerchants(),
+        getPlans(),
+        getSaaSPayments(),
+        getReferralAdminOverview(),
+      ]);
+      if (statsRes.success) setStats(statsRes.stats);
+      if (merchRes.success) {
+        setMerchants(merchRes.merchants);
+        setEncryptionReady(merchRes.encryptionReady);
+      }
+      if (plansRes.success) setPlans(plansRes.plans);
+      if (payRes.success) setPayments(payRes.requests);
+      if (referralRes.success && referralRes.settings) {
+        setReferrals(referralRes);
+        setReferralForm({
+          enabled: referralRes.settings.enabled,
+          rate: referralRes.settings.rate,
+          minimumPayout: referralRes.settings.minimumPayout,
+          firstMonthDiscountAmount: referralRes.settings.firstMonthDiscountAmount || 0,
+        });
+      }
+    } catch (e) {
+      console.error('Error loading super admin data:', e);
+      notify('error', 'تعذر تحديث بعض بيانات لوحة المالك.');
+    } finally {
+      setLoading(false);
+    }
+  }, [notify]);
+
+  useEffect(() => {
     if (!mounted) return;
-    async function loadUser() {
+    void (async () => {
       const user = await getCurrentUser();
       if (!user || user.role !== 'super_admin') {
         router.push('/login');
@@ -72,112 +201,53 @@ export default function SuperAdminPage() {
         setCurrentUser(user);
         await refreshAllData();
       }
+    })();
+  }, [mounted, router, refreshAllData]);
+
+  const planNameMap = useMemo(() => {
+    const map = new Map<string, string>();
+    map.set('free_trial', 'فترة تجريبية');
+    for (const p of plans) {
+      map.set(p.code, p.name);
     }
-    loadUser();
-  }, [mounted, router]);
+    return map;
+  }, [plans]);
 
-  const refreshAllData = async () => {
-    setLoading(true);
-    try {
-      const statsRes = await getSystemStats();
-      if (statsRes.success) setStats(statsRes.stats);
+  const getPlanLabel = (code: string) => planNameMap.get(code) || code;
 
-      const merchRes = await getMerchants();
-      if (merchRes.success) setMerchants(merchRes.merchants);
-
-      const payRes = await getSaaSPayments();
-      if (payRes.success) setPayments(payRes.requests);
-
-      const referralRes = await getReferralAdminOverview();
-      if (referralRes.success && referralRes.settings) {
-        setReferrals(referralRes);
-        setReferralForm({ enabled: referralRes.settings.enabled, rate: referralRes.settings.rate, minimumPayout: referralRes.settings.minimumPayout, firstMonthDiscountAmount: referralRes.settings.firstMonthDiscountAmount || 0 });
-      }
-    } catch (e) {
-      console.error('Error loading super admin data:', e);
-    } finally {
-      setLoading(false);
-    }
+  const isMerchantExpired = (m: any) => {
+    if (m.saasStatus === 'expired' || m.saasStatus === 'cancelled') return true;
+    if (m.saasStatus === 'active' && m.saasExpiry && new Date(m.saasExpiry) <= new Date()) return true;
+    return false;
   };
 
-  const handleCreateSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    startTransition(async () => {
-      const res = await createMerchant(createForm);
-      if (res.success) {
-        alert('تم إنشاء متجر التاجر وحسابه الإداري بنجاح!');
-        setModalType(null);
-        setCreateForm({ storeName: '', usernameInput: '', passwordInput: '', referralCode: '' });
-        await refreshAllData();
-      } else {
-        alert(res.error || 'فشل إنشاء المتجر');
-      }
+  const filteredMerchants = useMemo(() => {
+    const q = merchantSearch.trim().toLowerCase();
+    return merchants.filter((m) => {
+      if (merchantPlanFilter !== 'all' && m.saasPlan !== merchantPlanFilter) return false;
+      if (merchantStatusFilter === 'suspended' && m.saasStatus !== 'suspended') return false;
+      if (merchantStatusFilter === 'expired' && !isMerchantExpired(m)) return false;
+      if (merchantStatusFilter === 'active' && (m.saasStatus !== 'active' || isMerchantExpired(m))) return false;
+      if (!q) return true;
+      const usernames = (m.users || []).map((u: any) => String(u.username || '').toLowerCase()).join(' ');
+      return (
+        String(m.storeName || '').toLowerCase().includes(q) ||
+        String(m.slug || '').toLowerCase().includes(q) ||
+        usernames.includes(q) ||
+        String(m.id || '').toLowerCase().includes(q)
+      );
     });
-  };
+  }, [merchants, merchantSearch, merchantStatusFilter, merchantPlanFilter]);
 
-  const handleEditSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedMerchant) return;
-    startTransition(async () => {
-      const res = await updateMerchantSaaS(selectedMerchant.id, editForm);
-      if (res.success) {
-        alert('تم تحديث إعدادات اشتراك التاجر بنجاح!');
-        setModalType(null);
-        await refreshAllData();
-      } else {
-        alert(res.error || 'فشل تحديث التاجر');
-      }
-    });
-  };
+  const filteredPayments = useMemo(() => {
+    if (paymentStatusFilter === 'all') return payments;
+    return payments.filter((p) => p.status === paymentStatusFilter);
+  }, [payments, paymentStatusFilter]);
 
-  const handleApprovePayment = async (requestId: string) => {
-    if (confirm('هل ترغب في تأكيد وصول حوالة التاجر وشحن رصيده في المنصة؟')) {
-      const res = await approveSaaSPayment(requestId);
-      if (res.success) {
-        alert('تم قبول التحويل وشحن رصيد التاجر وتفعيل حسابه تلقائياً!');
-        await refreshAllData();
-      } else {
-        alert(res.error);
-      }
-    }
-  };
-
-  const handleRejectPayment = async (requestId: string) => {
-    const notes = prompt('برجاء كتابة سبب رفض الدفع لإعلام التاجر به:');
-    if (notes !== null) {
-      const res = await rejectSaaSPayment(requestId, notes);
-      if (res.success) {
-        alert('تم رفض المعاملة وإخطار التاجر بنجاح.');
-        await refreshAllData();
-      } else {
-        alert(res.error);
-      }
-    }
-  };
-
-  const handleLogout = async () => {
-    await logoutMerchant();
-    router.push('/login');
-  };
-
-  const handleSaveReferralSettings = (event: React.FormEvent) => {
-    event.preventDefault();
-    startTransition(async () => {
-      const result = await updateReferralSettings(referralForm);
-      if (result.success) { alert('تم حفظ إعدادات الإحالة. تطبق النسبة على برامج الإحالة الجديدة، ويُحجز خصم التسجيل للتجار الذين يسجلون لاحقاً فقط.'); await refreshAllData(); }
-      else alert(result.error || 'تعذر حفظ إعدادات الإحالة');
-    });
-  };
-
-  const handleReviewPayout = (requestId: string, status: 'paid' | 'rejected') => {
-    const ownerNote = prompt(status === 'paid' ? 'اكتب مرجع التحويل أو ملاحظة للتاجر (اختياري):' : 'اكتب سبب رفض طلب السحب:');
-    if (ownerNote === null) return;
-    startTransition(async () => {
-      const result = await reviewReferralPayout(requestId, { status, ownerNote });
-      if (result.success) { alert(status === 'paid' ? 'تم تسجيل تحويل أرباح الإحالة للتاجر.' : 'تم رفض الطلب وإعادة الرصيد لمحفظة التاجر.'); await refreshAllData(); }
-      else alert(result.error || 'تعذر معالجة طلب السحب');
-    });
-  };
+  const credentialsMerchant = useMemo(
+    () => merchants.find((m) => m.id === credentialsMerchantId) || null,
+    [merchants, credentialsMerchantId],
+  );
 
   const toDateInputValue = (expiryDate: string | Date | null | undefined) => {
     if (!expiryDate) return '';
@@ -185,558 +255,1573 @@ export default function SuperAdminPage() {
     return Number.isNaN(date.getTime()) ? '' : date.toISOString().slice(0, 10);
   };
 
-  const formatExpiry = (expiryDate: string | Date | null) => {
-    if (!expiryDate) return <span className="text-zinc-500 font-bold">لا يوجد تاريخ</span>;
-    const end = new Date(expiryDate);
-    const today = new Date();
-    today.setHours(0,0,0,0);
-    end.setHours(0,0,0,0);
-    const diff = Math.ceil((end.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-
-    if (diff < 0) return <span className="text-red-500 font-bold">منتهي منذ {Math.abs(diff)} يوم</span>;
-    if (diff === 0) return <span className="text-amber-500 font-bold">ينتهي اليوم</span>;
-    return <span className="text-emerald-500 font-medium">{end.toLocaleDateString('en-GB')} ({diff} يوم متبقي)</span>;
+  const extendDateByDays = (currentDateStr: string, days: number) => {
+    const base = currentDateStr ? new Date(currentDateStr) : new Date();
+    const start = Number.isNaN(base.getTime()) || base < new Date() ? new Date() : base;
+    const next = new Date(start.getTime() + days * 24 * 60 * 60 * 1000);
+    return next.toISOString().slice(0, 10);
   };
 
-  const pendingPayments = payments.filter((payment) => payment.status === 'pending').length;
-  const pageTitle = activeTab === 'stats'
-    ? 'لوحة إحصائيات النظام'
-    : activeTab === 'merchants'
-      ? 'إدارة المتاجر والتجار'
-      : activeTab === 'payments' ? 'طلبات شحن المتاجر' : 'الإحالات ومحافظ التجار';
+  const openEditMerchant = (m: any) => {
+    setSelectedMerchant(m);
+    const matchedPlan = plans.find((p) => p.code === m.saasPlan);
+    const hasCustomLimits = Boolean(
+      matchedPlan &&
+        (matchedPlan.maxCustomers !== m.maxCustomers || matchedPlan.maxUsers !== m.maxUsers),
+    );
+    setEditForm({
+      storeName: m.storeName || '',
+      plan: m.saasPlan === 'free_trial' && plans.length ? plans[0].code : m.saasPlan,
+      status: m.saasStatus,
+      expiry: toDateInputValue(m.saasExpiry),
+      balance: Number(m.saasBalance || 0),
+      useCustomLimits: hasCustomLimits,
+      maxCustomers: isUnlimited(m.maxCustomers) ? '500' : String(m.maxCustomers),
+      maxCustomersUnlimited: isUnlimited(m.maxCustomers),
+      maxUsers: isUnlimited(m.maxUsers) ? '3' : String(m.maxUsers),
+      maxUsersUnlimited: isUnlimited(m.maxUsers),
+    });
+    setModalType('edit');
+  };
 
-  const chooseTab = (tab: 'stats' | 'merchants' | 'payments' | 'referrals') => {
-    setActiveTab(tab);
-    setMobileMenuOpen(false);
+  const quickUpgradeToUnlimited = (merchantId: string) => {
+    const target = merchants.find((m) => m.id === merchantId);
+    const unlimitedPlan = plans.find(
+      (p) => p.code === 'unlimited' || (isUnlimited(p.maxCustomers) && isUnlimited(p.maxUsers)),
+    );
+    if (!target) return;
+    if (!unlimitedPlan) {
+      setActiveTab('plans');
+      notify('info', 'فعّل باقة «بلا حدود» أولاً من قسم الباقات ثم قم بترقية المتجر.');
+      return;
+    }
+    startTransition(async () => {
+      const res = await updateMerchantSaaS(target.id, {
+        plan: unlimitedPlan.code,
+        status: 'active',
+        expiry: toDateInputValue(target.saasExpiry),
+        balance: Number(target.saasBalance || 0),
+        useCustomLimits: false,
+      });
+      if (res.success) {
+        notify('success', `تمت ترقية متجر «${target.storeName}» إلى باقة «${unlimitedPlan.name}» بنجاح.`);
+        await refreshAllData();
+      } else {
+        notify('error', res.error || 'تعذر ترقية المتجر');
+      }
+    });
+  };
+
+  const handleCreateSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    startTransition(async () => {
+      const res = await createMerchant(createForm);
+      if (res.success && res.credentials) {
+        setCreatedCredentials(res.credentials);
+        setModalType('created_creds');
+        setCreateForm({
+          storeName: '',
+          usernameInput: '',
+          passwordInput: '',
+          planCode: plans[0]?.code || 'basic',
+          trialDays: 14,
+          referralCode: '',
+        });
+        notify('success', `تم إنشاء متجر «${res.credentials.storeName}» بنجاح — يمكنك نسخ بيانات الدخول الآن.`);
+        await refreshAllData();
+      } else {
+        notify('error', res.error || 'فشل إنشاء المتجر');
+      }
+    });
+  };
+
+  const handleEditSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedMerchant) return;
+    startTransition(async () => {
+      const res = await updateMerchantSaaS(selectedMerchant.id, {
+        storeName: editForm.storeName,
+        plan: editForm.plan,
+        status: editForm.status,
+        expiry: editForm.expiry,
+        balance: editForm.balance,
+        useCustomLimits: editForm.useCustomLimits,
+        maxCustomers: editForm.maxCustomersUnlimited ? UNLIMITED_LIMIT : Number(editForm.maxCustomers),
+        maxUsers: editForm.maxUsersUnlimited ? UNLIMITED_LIMIT : Number(editForm.maxUsers),
+      });
+      if (res.success) {
+        notify('success', `تم تحديث اشتراك متجر «${selectedMerchant.storeName}» بنجاح.`);
+        setModalType(null);
+        await refreshAllData();
+      } else {
+        notify('error', res.error || 'فشل تحديث المتجر');
+      }
+    });
+  };
+
+  const handleConfirmPaymentAction = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!paymentActionModal) return;
+    startTransition(async () => {
+      const res =
+        paymentActionModal.mode === 'approve'
+          ? await approveSaaSPayment(paymentActionModal.id, paymentActionNote || undefined)
+          : await rejectSaaSPayment(paymentActionModal.id, paymentActionNote);
+      if (res.success) {
+        notify(
+          'success',
+          paymentActionModal.mode === 'approve'
+            ? `تم اعتماد الشحن لمتجر «${paymentActionModal.storeName}» وإضافة ${paymentActionModal.amount.toFixed(2)} EGP.`
+            : `تم رفض طلب الشحن وإبلاغ متجر «${paymentActionModal.storeName}».`,
+        );
+        setPaymentActionModal(null);
+        setPaymentActionNote('');
+        await refreshAllData();
+      } else {
+        notify('error', res.error || 'تعذر تنفيذ الإجراء');
+      }
+    });
+  };
+
+  const handleConfirmPayoutAction = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!payoutActionModal) return;
+    startTransition(async () => {
+      const res = await reviewReferralPayout(payoutActionModal.id, {
+        status: payoutActionModal.status,
+        ownerNote: payoutActionNote,
+      });
+      if (res.success) {
+        notify(
+          'success',
+          payoutActionModal.status === 'paid'
+            ? 'تم تسجيل تحويل أرباح الإحالة للتاجر.'
+            : 'تم رفض طلب السحب وإعادة الرصيد لمحفظة الإحالة.',
+        );
+        setPayoutActionModal(null);
+        setPayoutActionNote('');
+        await refreshAllData();
+      } else {
+        notify('error', res.error || 'تعذر معالجة طلب السحب');
+      }
+    });
+  };
+
+  const handleSaveReferralSettings = (event: React.FormEvent) => {
+    event.preventDefault();
+    startTransition(async () => {
+      const result = await updateReferralSettings(referralForm);
+      if (result.success) {
+        notify('success', 'تم حفظ إعدادات برنامج الإحالة بنجاح.');
+        await refreshAllData();
+      } else {
+        notify('error', result.error || 'تعذر حفظ إعدادات الإحالة');
+      }
+    });
+  };
+
+  const formatExpiry = (expiryDate: string | Date | null) => {
+    if (!expiryDate) return <span className="text-zinc-500 font-bold">غير محدد</span>;
+    const end = new Date(expiryDate);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const endDay = new Date(end);
+    endDay.setHours(0, 0, 0, 0);
+    const diff = Math.ceil((endDay.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+
+    if (diff < 0) {
+      return <span className="font-bold text-rose-300">منتهي منذ {Math.abs(diff)} يوم</span>;
+    }
+    if (diff === 0) return <span className="font-bold text-amber-300">ينتهي اليوم</span>;
+    if (diff <= 7) {
+      return <span className="font-bold text-amber-300">{end.toLocaleDateString('en-GB')} ({diff} يوم)</span>;
+    }
+    return <span className="font-semibold text-emerald-300">{end.toLocaleDateString('en-GB')} ({diff} يوم)</span>;
+  };
+
+  const copyQuick = async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      notify('success', `تم نسخ ${label}`);
+    } catch {
+      notify('error', 'تعذر النسخ التلقائي.');
+    }
+  };
+
+  const pendingPayments = payments.filter((p) => p.status === 'pending').length;
+  const merchantsAtLimitCount = (stats?.alerts?.merchantsNearLimit || []).length;
+
+  const tabMeta: Record<MainTab, { title: string; subtitle: string }> = {
+    stats: {
+      title: 'نظرة عامة على المنصة',
+      subtitle: 'الإيرادات، نمو التجار، صحة البوتات، والتنبيهات التشغيلية الفورية.',
+    },
+    merchants: {
+      title: 'التجار وبيانات الدخول',
+      subtitle: 'إدارة المتاجر، الباقات، حدود الاستخدام، ونسخ بيانات الدخول لإرسالها للتاجر.',
+    },
+    plans: {
+      title: 'الباقات والأسعار',
+      subtitle: 'تعديل الباقات الحالية، إضافة باقات جديدة، وتفعيل باقة بلا حدود (Unlimited).',
+    },
+    payments: {
+      title: 'طلبات شحن التجار',
+      subtitle: 'مراجعة واعتماد حوالات التجار لشحن محافظ المنصة.',
+    },
+    referrals: {
+      title: 'الإحالات والأرباح',
+      subtitle: 'إعدادات العمولات، خصم التسجيل، ومراجعة طلبات السحب.',
+    },
   };
 
   if (!mounted) return null;
 
   if (!currentUser) {
     return (
-      <div className="min-h-screen bg-zinc-950 text-zinc-100 flex items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-emerald-500" />
+      <div className="flex min-h-screen items-center justify-center bg-[#07110e] text-zinc-100">
+        <Loader2 className="h-8 w-8 animate-spin text-emerald-400" />
       </div>
     );
   }
 
   return (
-    <div className="min-h-dvh bg-zinc-950 text-zinc-100 lg:flex" dir="rtl">
-      
-      {/* 1. SIDEBAR */}
-      <aside className="sticky top-0 hidden h-dvh w-72 shrink-0 flex-col border-l border-zinc-800/80 bg-zinc-900/40 p-6 lg:flex">
-        <div className="flex items-center gap-3 pb-6 border-b border-zinc-800/80 mb-6">
-          <div className="w-10 h-10 bg-gradient-to-tr from-emerald-500 to-emerald-500 rounded-xl flex items-center justify-center shadow-lg shadow-emerald-500/25">
-            <ShieldCheck className="w-6 h-6 text-white" />
-          </div>
-          <div>
-            <h2 className="font-black text-sm tracking-wide text-white">Nazzemly — نظّملي</h2>
-            <span className="text-[10px] text-zinc-500 font-bold">لوحة تحكم المشرف العام</span>
-          </div>
-        </div>
-
-        <nav className="flex-1 space-y-1.5 overflow-y-auto">
+    <AdminShell
+      activeSection={activeTab}
+      title={tabMeta[activeTab].title}
+      subtitle={tabMeta[activeTab].subtitle}
+      username={currentUser.username}
+      loading={loading}
+      onRefresh={() => void refreshAllData()}
+      onSelectTab={(tab) => setActiveTab(tab)}
+      toast={toast}
+      onDismissToast={() => setToast(null)}
+      badges={{
+        pendingPayments,
+        awaitingSupportTickets: stats?.awaitingSupportTickets || 0,
+        pendingReferralPayouts: stats?.pendingReferralPayouts || 0,
+        merchantsAtLimit: merchantsAtLimitCount,
+      }}
+      headerActions={
+        activeTab === 'merchants' || activeTab === 'stats' ? (
           <button
-              onClick={() => chooseTab('stats')}
-            className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl font-bold text-xs cursor-pointer transition-colors duration-150 ${activeTab === 'stats' ? 'bg-gradient-to-l from-emerald-500 to-emerald-600 text-white shadow-lg shadow-emerald-500/10' : 'text-zinc-400 hover:bg-zinc-800/50 hover:text-white'}`}
+            type="button"
+            onClick={() => {
+              setCreateForm({
+                storeName: '',
+                usernameInput: '',
+                passwordInput: generateStrongPassword(12),
+                planCode: plans[0]?.code || 'basic',
+                trialDays: 14,
+                referralCode: '',
+              });
+              setShowCreatePassword(true);
+              setModalType('create');
+            }}
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-emerald-400 px-3.5 text-xs font-black text-[#062116] transition-colors hover:bg-emerald-300"
           >
-            <LayoutDashboard className="w-5 h-5" />
-            <span>نظرة عامة وإحصائيات</span>
+            <Plus className="h-4 w-4" />
+            <span>إضافة تاجر</span>
           </button>
-          <button
-            onClick={() => chooseTab('referrals')}
-            className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl font-bold text-xs cursor-pointer transition-colors duration-150 ${activeTab === 'referrals' ? 'bg-gradient-to-l from-emerald-500 to-emerald-600 text-white shadow-lg shadow-emerald-500/10' : 'text-zinc-400 hover:bg-zinc-800/50 hover:text-white'}`}
-          >
-            <HandCoins className="w-5 h-5" />
-            <span>الإحالات والأرباح</span>
-          </button>
-
-          <button
-              onClick={() => chooseTab('merchants')}
-            className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl font-bold text-xs cursor-pointer transition-colors duration-150 ${activeTab === 'merchants' ? 'bg-gradient-to-l from-emerald-500 to-emerald-600 text-white shadow-lg shadow-emerald-500/10' : 'text-zinc-400 hover:bg-zinc-800/50 hover:text-white'}`}
-          >
-            <Users className="w-5 h-5" />
-            <span>إدارة وتتبع التجار</span>
-          </button>
-
-          <button
-              onClick={() => chooseTab('payments')}
-            className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl font-bold text-xs cursor-pointer transition-colors duration-150 ${activeTab === 'payments' ? 'bg-gradient-to-l from-emerald-500 to-emerald-600 text-white shadow-lg shadow-emerald-500/10' : 'text-zinc-400 hover:bg-zinc-800/50 hover:text-white'}`}
-          >
-            <Coins className="w-5 h-5" />
-            <span>طلبات تفعيل وحسابات التجار</span>
-            {pendingPayments > 0 && (
-              <span className="mr-auto px-2 py-0.5 bg-emerald-500/20 text-emerald-400 text-[10px] font-extrabold rounded-full">
-                {pendingPayments}
-              </span>
-            )}
-          </button>
-          <button
-            onClick={() => router.push('/admin/operations')}
-            className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl font-bold text-xs cursor-pointer text-zinc-400 hover:bg-zinc-800/50 hover:text-white transition-colors duration-150"
-          >
-            <ShieldCheck className="w-5 h-5 text-emerald-400" />
-            <span>الباقات وسجل التدقيق</span>
-          </button>
-          <button
-            onClick={() => router.push('/admin/support')}
-            className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl font-bold text-xs cursor-pointer text-zinc-400 hover:bg-zinc-800/50 hover:text-white transition-colors duration-150"
-          >
-            <LifeBuoy className="w-5 h-5 text-emerald-400" />
-            <span>دعم التجار</span>
-          </button>
-        </nav>
-
-        <div className="pt-4 border-t border-zinc-800/80 mt-auto flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-emerald-950 flex items-center justify-center font-bold text-emerald-400 text-xs">
-            SA
-          </div>
-          <div className="flex-1 min-w-0">
-            <p className="font-bold text-xs text-white truncate">{currentUser.username}</p>
-            <p className="text-[9px] text-zinc-500 font-bold uppercase">المدير العام</p>
-          </div>
-          <button
-            onClick={handleLogout}
-            className="p-2 text-red-200 hover:text-red-100 rounded-xl hover:bg-red-950/20 cursor-pointer transition-colors duration-150"
-            title="تسجيل الخروج"
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
-        </div>
-      </aside>
-
-      {/* Mobile/tablet navigation: the desktop sidebar becomes a compact header and a thumb-friendly bottom bar. */}
-      <header className="sticky top-0 z-40 flex min-h-16 items-center justify-between border-b border-zinc-800 bg-zinc-950/95 px-4 backdrop-blur lg:hidden">
-        <div className="min-w-0">
-          <p className="truncate text-sm font-black text-white">Nazzemly — نظّملي</p>
-          <p className="text-xs font-bold text-emerald-400">لوحة مالك المنصة</p>
-        </div>
-        <button
-          type="button"
-          aria-label="فتح قائمة لوحة المالك"
-          aria-expanded={mobileMenuOpen}
-          onClick={() => setMobileMenuOpen((open) => !open)}
-          className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-zinc-700 bg-zinc-900 text-zinc-100 active:bg-zinc-800"
-        >
-          <Menu className="h-5 w-5" />
-        </button>
-      </header>
-
-      {mobileMenuOpen ? <div className="fixed inset-0 z-50 lg:hidden">
-        <button type="button" aria-label="إغلاق القائمة" onClick={() => setMobileMenuOpen(false)} className="absolute inset-0 bg-black/60" />
-        <aside className="absolute inset-y-0 right-0 flex w-[min(21rem,88vw)] flex-col border-l border-zinc-700 bg-zinc-950 p-5 shadow-2xl">
-          <div className="mb-6 flex items-center gap-3 border-b border-zinc-800 pb-5">
-            <div className="grid h-11 w-11 place-items-center rounded-xl bg-emerald-500 text-black"><ShieldCheck className="h-6 w-6" /></div>
-            <div className="min-w-0"><p className="truncate font-black text-white">{currentUser.username}</p><p className="text-xs font-bold text-zinc-400">المدير العام</p></div>
-          </div>
-          <nav className="space-y-2">
-            <button onClick={() => chooseTab('stats')} className={`flex min-h-12 w-full items-center gap-3 rounded-xl px-4 text-right text-sm font-black ${activeTab === 'stats' ? 'bg-emerald-500 text-black' : 'bg-zinc-900 text-white'}`}><LayoutDashboard className="h-5 w-5" />النظرة العامة</button>
-            <button onClick={() => chooseTab('merchants')} className={`flex min-h-12 w-full items-center gap-3 rounded-xl px-4 text-right text-sm font-black ${activeTab === 'merchants' ? 'bg-emerald-500 text-black' : 'bg-zinc-900 text-white'}`}><Users className="h-5 w-5" />إدارة التجار</button>
-            <button onClick={() => chooseTab('payments')} className={`flex min-h-12 w-full items-center gap-3 rounded-xl px-4 text-right text-sm font-black ${activeTab === 'payments' ? 'bg-emerald-500 text-black' : 'bg-zinc-900 text-white'}`}><Coins className="h-5 w-5" />طلبات الشحن {pendingPayments ? <span className="mr-auto rounded-full bg-zinc-950/20 px-2 py-0.5 text-xs">{pendingPayments}</span> : null}</button>
-            <button onClick={() => chooseTab('referrals')} className={`flex min-h-12 w-full items-center gap-3 rounded-xl px-4 text-right text-sm font-black ${activeTab === 'referrals' ? 'bg-emerald-500 text-black' : 'bg-zinc-900 text-white'}`}><HandCoins className="h-5 w-5" />الإحالات والأرباح</button>
-            <button onClick={() => router.push('/admin/operations')} className="flex min-h-12 w-full items-center gap-3 rounded-xl bg-zinc-900 px-4 text-right text-sm font-black text-zinc-200"><ShieldCheck className="h-5 w-5 text-emerald-400" />الباقات وسجل التدقيق</button>
-            <button onClick={() => router.push('/admin/support')} className="flex min-h-12 w-full items-center gap-3 rounded-xl bg-zinc-900 px-4 text-right text-sm font-black text-zinc-200"><LifeBuoy className="h-5 w-5 text-emerald-400" />دعم التجار</button>
-          </nav>
-          <button onClick={handleLogout} className="mt-auto flex min-h-12 items-center justify-center gap-2 rounded-xl border border-red-500/25 text-sm font-black text-red-200"><LogOut className="h-5 w-5" />تسجيل الخروج</button>
-        </aside>
-      </div> : null}
-
-      {/* 2. MAIN AREA */}
-      <main className="min-w-0 flex-1">
-        
-        {/* Topbar */}
-        <header className="sticky top-16 z-20 flex min-h-16 items-center justify-between gap-3 border-b border-zinc-800 bg-zinc-950/95 px-4 backdrop-blur sm:px-6 lg:static lg:min-h-20 lg:px-8">
-          <div className="min-w-0 flex items-center gap-3">
-            <h1 className="truncate text-base font-black text-white sm:text-xl">{pageTitle}</h1>
-            {loading && <Loader2 className="w-5 h-5 animate-spin text-emerald-500" />}
-          </div>
-
-          <button
-            onClick={refreshAllData}
-            disabled={loading}
-            aria-label="تحديث البيانات"
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-zinc-700 bg-zinc-900 text-zinc-300 transition-colors hover:border-zinc-600 hover:text-white disabled:opacity-50"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          </button>
-        </header>
-
-        {/* Content Panel */}
-        <section className="relative z-10 p-4 pb-28 sm:p-6 sm:pb-28 lg:p-8 lg:pb-8">
-
-          {/* A. SYSTEM STATS */}
-          {activeTab === 'stats' && stats && (
-            <div className="space-y-5 animate-fadeUp sm:space-y-8">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-4 lg:gap-6">
-                
-                <div className="flex items-center gap-4 rounded-2xl border border-zinc-800/80 bg-zinc-900/30 p-4 sm:p-5">
-                  <div className="w-12 h-12 bg-emerald-500/10 rounded-xl flex items-center justify-center text-emerald-400">
-                    <Users className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <h3 className="text-2xl font-black text-white">{stats.totalMerchants}</h3>
-                    <p className="text-[10px] font-bold text-zinc-500 uppercase mt-0.5">إجمالي التجار</p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-4 rounded-2xl border border-zinc-800/80 bg-zinc-900/30 p-4 sm:p-5">
-                  <div className="w-12 h-12 bg-emerald-500/10 rounded-xl flex items-center justify-center text-emerald-400">
-                    <Check className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <h3 className="text-2xl font-black text-white">{stats.activeMerchants}</h3>
-                    <p className="text-[10px] font-bold text-zinc-500 uppercase mt-0.5">متاجر نشطة</p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-4 rounded-2xl border border-zinc-800/80 bg-zinc-900/30 p-4 sm:p-5">
-                  <div className="w-12 h-12 bg-red-500/10 rounded-xl flex items-center justify-center text-red-400">
-                    <X className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <h3 className="text-2xl font-black text-white">{stats.expiredMerchants}</h3>
-                    <p className="text-[10px] font-bold text-zinc-500 uppercase mt-0.5">متاجر منتهية</p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-4 rounded-2xl border border-zinc-800/80 bg-zinc-900/30 p-4 sm:p-5">
-                  <div className="w-12 h-12 bg-emerald-500/10 rounded-xl flex items-center justify-center text-emerald-400">
-                    <Wallet className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <h3 className="text-2xl font-black text-white">{stats.totalPlatformRevenue.toFixed(2)} EGP</h3>
-                    <p className="text-[10px] font-bold text-zinc-500 uppercase mt-0.5">إيرادات المنصة الإجمالية</p>
-                  </div>
-                </div>
-
+        ) : null
+      }
+    >
+      {/* ==================== A. OVERVIEW STATS ==================== */}
+      {activeTab === 'stats' && stats ? (
+        <div className="space-y-6">
+          {/* Encryption Warning Banner if missing */}
+          {!stats.encryptionReady ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400/35 bg-amber-400/10 p-4 text-xs font-semibold text-amber-100">
+              <div className="flex items-start gap-2.5">
+                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+                <span>
+                  تنبيه أمان: متغير <code className="font-mono font-bold">APP_ENCRYPTION_KEY</code> غير مضبوط في بيئة السيرفر. أضفه في <code className="font-mono">.env</code> لتفعيل حفظ بيانات دخول التجار المشفّرة وبوتات تيليجرام.
+                </span>
               </div>
             </div>
-          )}
+          ) : null}
 
-          {/* B. MERCHANTS MANAGEMENT */}
-          {activeTab === 'merchants' && (
-            <div className="space-y-6 animate-fadeUp">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <h2 className="text-sm font-black text-zinc-300">سجل متاجر التجار والاشتراكات</h2>
+          {/* Primary KPIs */}
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <article className="rounded-xl border border-white/10 bg-[#0b1612] p-5">
+              <div className="flex items-center justify-between text-zinc-400">
+                <span className="text-xs font-bold">إيرادات المنصة الإجمالية</span>
+                <Wallet className="h-4 w-4 text-emerald-300" />
+              </div>
+              <p className="mt-3 text-2xl font-black tabular-nums text-white">
+                {Number(stats.totalPlatformRevenue || 0).toFixed(2)}{' '}
+                <span className="text-xs font-bold text-zinc-400">EGP</span>
+              </p>
+              <p className="mt-1.5 text-[11px] font-semibold text-emerald-300/80">
+                MRR: {Number(stats.mrr || 0).toFixed(0)} EGP · ARR: {Number(stats.arr || 0).toFixed(0)} EGP
+              </p>
+            </article>
+
+            <article className="rounded-xl border border-white/10 bg-[#0b1612] p-5">
+              <div className="flex items-center justify-between text-zinc-400">
+                <span className="text-xs font-bold">المتاجر المسجّلة</span>
+                <Users className="h-4 w-4 text-emerald-300" />
+              </div>
+              <p className="mt-3 text-2xl font-black tabular-nums text-white">{stats.totalMerchants}</p>
+              <p className="mt-1.5 text-[11px] font-semibold text-zinc-400">
+                <span className="text-emerald-300">{stats.activeMerchants} نشط</span> ·{' '}
+                <span className="text-amber-300">{stats.trialing} تجريبي</span> ·{' '}
+                <span className="text-rose-300">{stats.expiredMerchants + stats.suspendedMerchants} متوقف</span>
+              </p>
+            </article>
+
+            <article className="rounded-xl border border-white/10 bg-[#0b1612] p-5">
+              <div className="flex items-center justify-between text-zinc-400">
+                <span className="text-xs font-bold">نشاط المنصة الكلي</span>
+                <TrendingUp className="h-4 w-4 text-emerald-300" />
+              </div>
+              <p className="mt-3 text-2xl font-black tabular-nums text-white">
+                {new Intl.NumberFormat('en-US').format(stats.totalCustomers || 0)}{' '}
+                <span className="text-xs font-bold text-zinc-400">عميل</span>
+              </p>
+              <p className="mt-1.5 text-[11px] font-semibold text-zinc-400">
+                {new Intl.NumberFormat('en-US').format(stats.activeCustomerSubscriptions || 0)} اشتراك نشط · {stats.activeUsers} مستخدم
+              </p>
+            </article>
+
+            <article className="rounded-xl border border-white/10 bg-[#0b1612] p-5">
+              <div className="flex items-center justify-between text-zinc-400">
+                <span className="text-xs font-bold">حالة بوتات تيليجرام</span>
+                <Bot className="h-4 w-4 text-emerald-300" />
+              </div>
+              <p className="mt-3 text-2xl font-black tabular-nums text-white">{stats.activeBots}</p>
+              <p className="mt-1.5 text-[11px] font-semibold text-zinc-400">
+                {stats.unhealthyBots > 0 ? (
+                  <span className="text-amber-300">{stats.unhealthyBots} بوت يحتاج مراجعة</span>
+                ) : (
+                  <span className="text-emerald-300">كل البوتات المفعّلة مستقرة</span>
+                )}
+              </p>
+            </article>
+          </div>
+
+          {/* Pending Operational Queues */}
+          <div className="grid gap-3 sm:grid-cols-3">
+            <button
+              type="button"
+              onClick={() => setActiveTab('payments')}
+              className="flex items-center justify-between rounded-xl border border-white/10 bg-[#0b1612] p-4 text-right transition-colors hover:border-emerald-400/40"
+            >
+              <div>
+                <p className="text-xs font-bold text-zinc-400">طلبات شحن بانتظار الاعتماد</p>
+                <p className="mt-1.5 text-xl font-black tabular-nums text-white">{stats.pendingRequests || 0}</p>
+              </div>
+              <span className="grid h-10 w-10 place-items-center rounded-lg bg-emerald-400/15 text-emerald-300">
+                <Coins className="h-5 w-5" />
+              </span>
+            </button>
+
+            <Link
+              href="/admin/support"
+              className="flex items-center justify-between rounded-xl border border-white/10 bg-[#0b1612] p-4 text-right transition-colors hover:border-emerald-400/40"
+            >
+              <div>
+                <p className="text-xs font-bold text-zinc-400">تذاكر دعم بانتظار ردك</p>
+                <p className="mt-1.5 text-xl font-black tabular-nums text-white">{stats.awaitingSupportTickets || 0}</p>
+              </div>
+              <span className="grid h-10 w-10 place-items-center rounded-lg bg-rose-400/15 text-rose-300">
+                <LifeBuoy className="h-5 w-5" />
+              </span>
+            </Link>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('referrals')}
+              className="flex items-center justify-between rounded-xl border border-white/10 bg-[#0b1612] p-4 text-right transition-colors hover:border-emerald-400/40"
+            >
+              <div>
+                <p className="text-xs font-bold text-zinc-400">طلبات سحب إحالات معلقة</p>
+                <p className="mt-1.5 text-xl font-black tabular-nums text-white">{stats.pendingReferralPayouts || 0}</p>
+              </div>
+              <span className="grid h-10 w-10 place-items-center rounded-lg bg-amber-400/15 text-amber-300">
+                <HandCoins className="h-5 w-5" />
+              </span>
+            </button>
+          </div>
+
+          {/* Smart Alerts Grid */}
+          <div className="grid gap-5 lg:grid-cols-2">
+            {/* Merchants Near / At Limit */}
+            <section className="rounded-xl border border-white/10 bg-[#0b1612] p-5">
+              <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-3.5">
+                <h2 className="flex items-center gap-2 text-sm font-black text-white">
+                  <AlertTriangle className="h-4 w-4 text-amber-300" />
+                  متاجر اقتربت أو وصلت للحد الأقصى
+                </h2>
                 <button
-                  onClick={() => {
-                    setCreateForm({ storeName: '', usernameInput: '', passwordInput: '', referralCode: '' });
-                    setModalType('create');
-                  }}
-                  className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-black text-black transition-colors hover:bg-emerald-400"
+                  type="button"
+                  onClick={() => setActiveTab('plans')}
+                  className="text-xs font-bold text-emerald-300 hover:underline"
                 >
-                  <Plus className="w-4 h-4" />
-                  <span>إضافة متجر تاجر جديد</span>
+                  إدارة الباقات
                 </button>
               </div>
-
-              <div className="overflow-x-auto rounded-2xl border border-zinc-800/80 bg-zinc-900/20 shadow-xl">
-                <table className="min-w-[920px] w-full text-right border-collapse">
-                  <thead>
-                    <tr className="bg-zinc-900/60 border-b border-zinc-800">
-                      <th className="p-4 text-xs font-bold text-zinc-400">اسم المتجر</th>
-                      <th className="p-4 text-xs font-bold text-zinc-400">معرف المستأجر (Tenant ID)</th>
-                      <th className="p-4 text-xs font-bold text-zinc-400">رصيد المنصة</th>
-                      <th className="p-4 text-xs font-bold text-zinc-400">الباقة</th>
-                      <th className="p-4 text-xs font-bold text-zinc-400">تاريخ انتهاء متجره</th>
-                      <th className="p-4 text-xs font-bold text-zinc-400">حالة الاشتراك</th>
-                      <th className="p-4 text-xs font-bold text-zinc-400">الزبائن/الاشتراكات</th>
-                      <th className="p-4 text-xs font-bold text-zinc-400">إجراءات</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {merchants.map((m) => (
-                      <tr key={m.id} className="border-b border-zinc-800/40 hover:bg-zinc-800/20 transition-colors">
-                        <td className="p-4 font-bold text-xs text-white">{m.storeName}</td>
-                        <td className="p-4 text-[10px] text-zinc-500 font-mono select-all">{m.id}</td>
-                        <td className="p-4 text-xs text-emerald-400 font-bold">{(m.saasBalance || 0).toFixed(2)} EGP</td>
-                        <td className="p-4 text-xs text-zinc-300 font-bold">
-                          {m.saasPlan === 'free_trial' && 'فترة تجريبية'}
-                          {m.saasPlan === 'basic' && 'باقة أساسية'}
-                          {m.saasPlan === 'premium' && 'باقة احترافية'}
-                        </td>
-                        <td className="p-4 text-xs">{formatExpiry(m.saasExpiry)}</td>
-                        <td className="p-4 text-xs">
-                          <span className={`px-2 py-0.5 text-[10px] font-extrabold rounded-lg ${m.saasStatus === 'active' ? 'bg-emerald-500/15 text-emerald-400' : 'bg-red-500/15 text-red-400'}`}>
-                            {m.saasStatus === 'active' ? 'نشط' : 'موقف'}
-                          </span>
-                        </td>
-                        <td className="p-4 text-xs text-zinc-400 font-medium">
-                          {m._count.customers} عملاء | {m._count.subscriptions} اشتراكات
-                        </td>
-                        <td className="p-4">
-                          <div className="flex items-center gap-1">
-                          <Link href={`/admin/merchants/${m.id}`} className="p-2 hover:bg-zinc-800 text-emerald-300 hover:text-emerald-200 rounded-xl transition-colors" title="فتح ملف التاجر"><Users className="w-4 h-4" /></Link>
-                          <button
-                            onClick={() => {
-                              setSelectedMerchant(m);
-                              setEditForm({
-                                plan: m.saasPlan,
-                                status: m.saasStatus,
-                                expiry: toDateInputValue(m.saasExpiry),
-                                balance: m.saasBalance,
-                              });
-                              setModalType('edit');
-                            }}
-                            className="p-2 hover:bg-zinc-800 text-zinc-400 hover:text-white rounded-xl transition-colors cursor-pointer"
-                          >
-                            <Edit className="w-4 h-4" />
-                          </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              <div className="mt-3.5 space-y-2.5">
+                {stats.alerts?.merchantsNearLimit?.length ? (
+                  stats.alerts.merchantsNearLimit.map((item: any) => (
+                    <div
+                      key={item.id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-400/25 bg-amber-400/5 p-3"
+                    >
+                      <div>
+                        <p className="text-sm font-black text-white">{item.storeName}</p>
+                        <p className="mt-0.5 text-xs font-semibold text-amber-200">
+                          العملاء: {item.customers} / {formatLimitNumber(item.maxCustomers)} · الباقة:{' '}
+                          {getPlanLabel(item.saasPlan)}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={isPending}
+                          onClick={() => quickUpgradeToUnlimited(item.id)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-400 px-3 py-1.5 text-xs font-black text-[#062116] hover:bg-emerald-300 disabled:opacity-50"
+                        >
+                          <InfinityIcon className="h-3.5 w-3.5" />
+                          ترقية لبلا حدود
+                        </button>
+                        <Link
+                          href={`/admin/merchants/${item.id}`}
+                          className="rounded-lg border border-white/15 px-2.5 py-1.5 text-xs font-bold text-zinc-200 hover:bg-white/5"
+                        >
+                          الملف
+                        </Link>
+                      </div>
+                    </div>
+                  ))
+                ) : (
+                  <p className="py-6 text-center text-xs font-semibold text-zinc-400">
+                    لا توجد متاجر قريبة من الحد الأقصى حالياً.
+                  </p>
+                )}
               </div>
-            </div>
-          )}
+            </section>
 
-          {activeTab === 'referrals' && (
-            <div className="space-y-6 animate-fadeUp">
-              <div className="grid gap-4 lg:grid-cols-3">
-                <form onSubmit={handleSaveReferralSettings} className="rounded-2xl border border-zinc-800 bg-zinc-900/35 p-5 lg:col-span-1">
-                  <h2 className="flex items-center gap-2 text-sm font-black text-white"><HandCoins className="h-5 w-5 text-emerald-300" />إعدادات برنامج الإحالة</h2>
-                  <p className="mt-2 text-xs leading-6 text-zinc-300">العمولة تُحجز للتاجر عند إنشاء رابط الإحالة. وخصم التسجيل يُحجز للمدعو عند التسجيل، لذلك لا تتأثر حقوق التجار المسجلين سابقاً عند تغيير الإعدادات.</p>
-                  <label className="mt-4 flex items-center gap-2 text-xs font-bold text-zinc-200"><input type="checkbox" checked={referralForm.enabled} onChange={(event) => setReferralForm({ ...referralForm, enabled: event.target.checked })} className="h-4 w-4 accent-emerald-500" />تشغيل الإحالات</label>
-                  <label className="mt-4 block text-xs font-bold text-zinc-300">نسبة العمولة الافتراضية<input type="number" min="0" max="100" step="0.01" value={referralForm.rate} onChange={(event) => setReferralForm({ ...referralForm, rate: Number(event.target.value) })} className="mt-2 w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-400" /></label>
-                  <label className="mt-4 block text-xs font-bold text-zinc-300">خصم أول اشتراك مدفوع للمدعو (EGP)<input type="number" min="0" step="0.01" value={referralForm.firstMonthDiscountAmount} onChange={(event) => setReferralForm({ ...referralForm, firstMonthDiscountAmount: Number(event.target.value) })} className="mt-2 w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-400" /><span className="mt-1 block text-[10px] font-semibold leading-5 text-zinc-500">اكتب 0 لإيقاف الخصم. يُخصم مرة واحدة من أول فاتورة مدفوعة فقط، ولا يغيّر نسبة عمولة المُحيل.</span></label>
-                  <label className="mt-4 block text-xs font-bold text-zinc-300">الحد الأدنى للسحب (EGP)<input type="number" min="1" step="0.01" value={referralForm.minimumPayout} onChange={(event) => setReferralForm({ ...referralForm, minimumPayout: Number(event.target.value) })} className="mt-2 w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-400" /></label>
-                  <button disabled={isPending} className="mt-5 min-h-11 w-full rounded-xl bg-emerald-500 px-4 text-sm font-black text-zinc-950 disabled:opacity-60">حفظ إعدادات الإحالة</button>
-                </form>
-                <div className="grid gap-3 sm:grid-cols-3 lg:col-span-2">
-                  <div className="rounded-2xl border border-zinc-800 bg-zinc-900/35 p-5"><p className="text-xs font-bold text-zinc-300">إجمالي عمولات الإحالة</p><p className="mt-3 text-2xl font-black text-emerald-300">{Number(referrals?.totals?.commissions || 0).toFixed(2)} EGP</p></div>
-                  <div className="rounded-2xl border border-zinc-800 bg-zinc-900/35 p-5"><p className="text-xs font-bold text-zinc-300">تجار من خلال إحالة</p><p className="mt-3 text-2xl font-black text-white">{referrals?.totals?.referrals || 0}</p></div>
-                  <div className="rounded-2xl border border-zinc-800 bg-zinc-900/35 p-5"><p className="text-xs font-bold text-zinc-300">سحوبات بانتظار التحويل</p><p className="mt-3 text-2xl font-black text-amber-200">{Number(referrals?.totals?.pendingPayouts || 0).toFixed(2)} EGP</p></div>
-                </div>
+            {/* Expiring Soon */}
+            <section className="rounded-xl border border-white/10 bg-[#0b1612] p-5">
+              <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-3.5">
+                <h2 className="flex items-center gap-2 text-sm font-black text-white">
+                  <CalendarClock className="h-4 w-4 text-emerald-300" />
+                  اشتراكات تنتهي خلال 7 أيام
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('merchants')}
+                  className="text-xs font-bold text-emerald-300 hover:underline"
+                >
+                  كل التجار
+                </button>
               </div>
-              <section className="rounded-2xl border border-zinc-800 bg-zinc-900/35 p-5"><h2 className="text-sm font-black text-white">طلبات سحب أرباح الإحالة</h2><div className="mt-4 overflow-x-auto"><table className="min-w-[760px] w-full text-right text-xs"><thead className="border-b border-zinc-800 text-zinc-400"><tr><th className="pb-3">التاجر</th><th className="pb-3">المبلغ</th><th className="pb-3">طريقة الاستلام</th><th className="pb-3">البيانات</th><th className="pb-3">التاريخ</th><th className="pb-3">إجراء</th></tr></thead><tbody className="divide-y divide-zinc-800">{referrals?.payoutRequests?.map((request: any) => <tr key={request.id}><td className="py-3 font-bold text-white">{request.tenant.storeName}</td><td className="py-3 font-black text-emerald-300">{Number(request.amount).toFixed(2)} EGP</td><td className="py-3 text-zinc-300">{request.method}</td><td className="py-3 text-zinc-300">{request.accountIdentifier}</td><td className="py-3 text-zinc-400">{new Date(request.requestedAt).toLocaleDateString('ar-EG')}</td><td className="py-3"><div className="flex gap-2"><button onClick={() => handleReviewPayout(request.id, 'paid')} className="rounded-lg bg-emerald-500/15 px-2 py-1.5 font-bold text-emerald-200">تم التحويل</button><button onClick={() => handleReviewPayout(request.id, 'rejected')} className="rounded-lg bg-rose-500/15 px-2 py-1.5 font-bold text-rose-100">رفض</button></div></td></tr>)}{!referrals?.payoutRequests?.length ? <tr><td colSpan={6} className="py-6 text-center text-zinc-400">لا توجد طلبات سحب معلقة.</td></tr> : null}</tbody></table></div></section>
-              <section className="rounded-2xl border border-zinc-800 bg-zinc-900/35 p-5"><h2 className="text-sm font-black text-white">برامج الإحالة للتجار</h2><div className="mt-4 overflow-x-auto"><table className="min-w-[800px] w-full text-right text-xs"><thead className="border-b border-zinc-800 text-zinc-400"><tr><th className="pb-3">التاجر</th><th className="pb-3">رمز الإحالة</th><th className="pb-3">النسبة</th><th className="pb-3">المدعوون</th><th className="pb-3">متاح</th><th className="pb-3">إجراء</th></tr></thead><tbody className="divide-y divide-zinc-800">{referrals?.programs?.map((program: any) => <tr key={program.id}><td className="py-3 font-bold text-white">{program.tenant.storeName}</td><td className="py-3 font-mono text-zinc-300">{program.code}</td><td className="py-3 text-emerald-300">{Number(program.commissionRate).toFixed(0)}%</td><td className="py-3 text-zinc-200">{program._count.attributions}</td><td className="py-3 text-zinc-200">{Number(program.availableBalance).toFixed(2)} EGP</td><td className="py-3"><Link href={`/admin/merchants/${program.tenant.id}`} className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 px-2 py-1.5 font-bold text-zinc-100 hover:bg-zinc-800">فتح ملف التاجر<Send className="h-3.5 w-3.5" /></Link></td></tr>)}</tbody></table></div></section>
-            </div>
-          )}
+              <div className="mt-3.5 space-y-2.5">
+                {stats.alerts?.expiringSoon?.length ? (
+                  stats.alerts.expiringSoon.map((item: any) => (
+                    <div
+                      key={item.id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/10 bg-[#07110e] p-3"
+                    >
+                      <div>
+                        <p className="text-sm font-black text-white">{item.storeName}</p>
+                        <p className="mt-0.5 text-xs text-zinc-400">
+                          الباقة: {getPlanLabel(item.saasPlan)} · {formatExpiry(item.saasExpiry)}
+                        </p>
+                      </div>
+                      <Link
+                        href={`/admin/merchants/${item.id}`}
+                        className="rounded-lg border border-white/15 px-3 py-1.5 text-xs font-bold text-zinc-200 hover:border-emerald-400/40"
+                      >
+                        مراجعة وتمديد
+                      </Link>
+                    </div>
+                  ))
+                ) : (
+                  <p className="py-6 text-center text-xs font-semibold text-zinc-400">
+                    لا توجد اشتراكات متاجر تنتهي خلال الأيام السبعة القادمة.
+                  </p>
+                )}
+              </div>
+            </section>
+          </div>
+        </div>
+      ) : null}
 
-          {/* C. PAYMENTS QUEUE */}
-          {activeTab === 'payments' && (
-            <div className="space-y-6 animate-fadeUp">
-              <h2 className="text-sm font-black text-zinc-400">طابور طلبات شحن أرصدة التجار وتفعيل المتاجر</h2>
+      {/* ==================== B. MERCHANTS MANAGEMENT ==================== */}
+      {activeTab === 'merchants' ? (
+        <div className="space-y-5">
+          {/* Filters Bar */}
+          <div className="grid gap-3 rounded-xl border border-white/10 bg-[#0b1612] p-4 md:grid-cols-[1fr_auto_auto]">
+            <label className="relative block">
+              <Search className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+              <input
+                value={merchantSearch}
+                onChange={(e) => setMerchantSearch(e.target.value)}
+                placeholder="ابحث باسم المتجر، اسم المستخدم، أو المعرف..."
+                className="min-h-10 w-full rounded-lg border border-white/10 bg-[#07110e] pr-10 pl-3 text-xs font-bold text-white outline-none placeholder:text-zinc-500 focus:border-emerald-400"
+              />
+            </label>
+            <select
+              value={merchantStatusFilter}
+              onChange={(e) => setMerchantStatusFilter(e.target.value as any)}
+              className="min-h-10 rounded-lg border border-white/10 bg-[#07110e] px-3 text-xs font-bold text-white outline-none focus:border-emerald-400"
+            >
+              <option value="all">كل الحالات ({merchants.length})</option>
+              <option value="active">نشط</option>
+              <option value="expired">منتهي</option>
+              <option value="suspended">موقوف</option>
+            </select>
+            <select
+              value={merchantPlanFilter}
+              onChange={(e) => setMerchantPlanFilter(e.target.value)}
+              className="min-h-10 rounded-lg border border-white/10 bg-[#07110e] px-3 text-xs font-bold text-white outline-none focus:border-emerald-400"
+            >
+              <option value="all">كل الباقات</option>
+              {plans.map((p) => (
+                <option key={p.code} value={p.code}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </div>
 
-              <div className="overflow-x-auto rounded-2xl border border-zinc-800/80 bg-zinc-900/20 shadow-xl">
-                <table className="min-w-[920px] w-full text-right border-collapse">
-                  <thead>
-                    <tr className="bg-zinc-900/60 border-b border-zinc-800">
-                      <th className="p-4 text-xs font-bold text-zinc-400">التاريخ</th>
-                      <th className="p-4 text-xs font-bold text-zinc-400">المتجر</th>
-                      <th className="p-4 text-xs font-bold text-zinc-400">المبلغ</th>
-                      <th className="p-4 text-xs font-bold text-zinc-400">طريقة التحويل</th>
-                      <th className="p-4 text-xs font-bold text-zinc-400">معلومات المرسل</th>
-                      <th className="p-4 text-xs font-bold text-zinc-400">ملاحظات</th>
-                      <th className="p-4 text-xs font-bold text-zinc-400">الحالة</th>
-                      <th className="p-4 text-xs font-bold text-zinc-400">إجراءات</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {payments.map((p) => (
-                      <tr key={p.id} className="border-b border-zinc-800/40 hover:bg-zinc-800/20 transition-colors">
-                        <td className="p-4 text-xs text-zinc-500">{new Date(p.createdAt).toLocaleString('en-GB')}</td>
-                        <td className="p-4 font-bold text-xs text-white">{p.tenant.storeName}</td>
-                        <td className="p-4 text-xs text-emerald-400 font-bold">{p.amount.toFixed(2)} EGP</td>
-                        <td className="p-4 text-xs text-zinc-300 font-bold">{p.method === 'instapay' ? 'إنستا باي' : 'فودافون كاش'}</td>
-                        <td className="p-4 text-xs text-zinc-400 font-semibold">{p.senderIdentifier}</td>
-                        <td className="p-4 text-xs text-zinc-500 max-w-xs truncate">{p.notes || '-'}</td>
-                        <td className="p-4 text-xs">
-                          <span className={`px-2 py-0.5 text-[10px] font-extrabold rounded-lg ${p.status === 'approved' ? 'bg-emerald-500/15 text-emerald-400' : p.status === 'rejected' ? 'bg-red-500/15 text-red-400' : 'bg-amber-500/15 text-amber-400'}`}>
-                            {p.status === 'approved' && 'تم القبول'}
-                            {p.status === 'rejected' && 'مرفوض'}
-                            {p.status === 'pending' && 'معلق مراجعة'}
-                          </span>
-                        </td>
-                        <td className="p-4">
-                          {p.status === 'pending' && (
-                            <div className="flex gap-2">
-                              <button
-                                onClick={() => handleApprovePayment(p.id)}
-                                className="p-1.5 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 rounded-xl cursor-pointer hover:bg-emerald-500/20 transition-colors"
-                                title="قبول وشحن"
-                              >
-                                <Check className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                onClick={() => handleRejectPayment(p.id)}
-                                className="p-1.5 bg-red-500/10 border border-red-500/20 text-red-400 rounded-xl cursor-pointer hover:bg-red-500/20 transition-colors"
-                                title="رفض الطلب"
-                              >
-                                <X className="w-3.5 h-3.5" />
-                              </button>
+          {/* Merchants Table */}
+          <div className="overflow-x-auto rounded-xl border border-white/10 bg-[#0b1612]">
+            <table className="min-w-[1040px] w-full border-collapse text-right">
+              <thead>
+                <tr className="border-b border-white/10 bg-[#07110e] text-[11px] font-black text-zinc-400">
+                  <th className="p-3.5">المتجر والحساب الرئيسي</th>
+                  <th className="p-3.5">الباقة</th>
+                  <th className="p-3.5">استهلاك الحدود</th>
+                  <th className="p-3.5">رصيد المنصة</th>
+                  <th className="p-3.5">تاريخ الانتهاء</th>
+                  <th className="p-3.5">الحالة</th>
+                  <th className="p-3.5">إجراءات سريعة</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/8 text-xs">
+                {filteredMerchants.map((m) => {
+                  const primaryUser = (m.users || []).find((u: any) => u.role === 'admin') || m.users?.[0];
+                  const expired = isMerchantExpired(m);
+                  const customerUnlimited = isUnlimited(m.maxCustomers);
+                  const customerRatio = customerUnlimited
+                    ? 0
+                    : m.maxCustomers > 0
+                      ? Math.min(100, Math.round((m._count.customers / m.maxCustomers) * 100))
+                      : 0;
+                  const atCustomerLimit = !customerUnlimited && m._count.customers >= m.maxCustomers;
+
+                  return (
+                    <tr key={m.id} className="transition-colors hover:bg-white/[0.02]">
+                      <td className="p-3.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <Link
+                              href={`/admin/merchants/${m.id}`}
+                              className="font-black text-white hover:text-emerald-300"
+                            >
+                              {m.storeName}
+                            </Link>
+                            <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-zinc-400">
+                              {primaryUser ? (
+                                <button
+                                  type="button"
+                                  onClick={() => copyQuick(primaryUser.username, 'اسم المستخدم')}
+                                  className="inline-flex items-center gap-1 rounded bg-white/[0.05] px-1.5 py-0.5 font-mono font-bold text-emerald-200 hover:bg-white/[0.1]"
+                                  title="نسخ اسم المستخدم"
+                                >
+                                  @{primaryUser.username}
+                                  <Copy className="h-2.5 w-2.5" />
+                                </button>
+                              ) : null}
+                              {primaryUser?.ownerPassword ? (
+                                <span className="rounded bg-emerald-400/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
+                                  كلمة المرور محفوظة
+                                </span>
+                              ) : null}
                             </div>
+                          </div>
+                        </div>
+                      </td>
+
+                      <td className="p-3.5">
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-black ${
+                            customerUnlimited
+                              ? 'border border-emerald-400/40 bg-emerald-400/15 text-emerald-200'
+                              : 'border border-white/10 bg-white/[0.04] text-zinc-200'
+                          }`}
+                        >
+                          {customerUnlimited ? <InfinityIcon className="h-3 w-3" /> : null}
+                          {getPlanLabel(m.saasPlan)}
+                        </span>
+                      </td>
+
+                      <td className="p-3.5">
+                        <div className="w-40 space-y-1.5">
+                          <div className="flex items-center justify-between text-[11px] font-bold">
+                            <span className={atCustomerLimit ? 'text-amber-300' : 'text-zinc-300'}>
+                              {m._count.customers} / {formatLimitNumber(m.maxCustomers)} عميل
+                            </span>
+                            <span className="text-zinc-500">{m._count.subscriptions} اشتراك</span>
+                          </div>
+                          {!customerUnlimited ? (
+                            <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
+                              <div
+                                className={`h-full rounded-full ${
+                                  atCustomerLimit
+                                    ? 'bg-rose-400'
+                                    : customerRatio >= 85
+                                      ? 'bg-amber-400'
+                                      : 'bg-emerald-400'
+                                }`}
+                                style={{ width: `${customerRatio}%` }}
+                              />
+                            </div>
+                          ) : (
+                            <p className="text-[10px] font-bold text-emerald-300/80">
+                              فريق: {m._count.users} / {formatLimitNumber(m.maxUsers)}
+                            </p>
                           )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                        </div>
+                      </td>
+
+                      <td className="p-3.5 font-black tabular-nums text-emerald-300">
+                        {Number(m.saasBalance || 0).toFixed(2)} EGP
+                      </td>
+
+                      <td className="p-3.5">{formatExpiry(m.saasExpiry)}</td>
+
+                      <td className="p-3.5">
+                        <span
+                          className={`rounded-md px-2 py-1 text-[10px] font-black ${
+                            m.saasStatus === 'suspended'
+                              ? 'bg-rose-400/15 text-rose-200'
+                              : expired
+                                ? 'bg-amber-400/15 text-amber-200'
+                                : 'bg-emerald-400/15 text-emerald-300'
+                          }`}
+                        >
+                          {m.saasStatus === 'suspended' ? 'موقوف' : expired ? 'منتهي' : 'نشط'}
+                        </span>
+                      </td>
+
+                      <td className="p-3.5">
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setCredentialsMerchantId(m.id)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/35 bg-emerald-400/10 px-2.5 py-1.5 text-[11px] font-black text-emerald-200 transition-colors hover:bg-emerald-400/20"
+                            title="عرض ونسخ بيانات الدخول"
+                          >
+                            <KeyRound className="h-3.5 w-3.5" />
+                            بيانات الدخول
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEditMerchant(m)}
+                            className="grid h-8 w-8 place-items-center rounded-lg border border-white/10 text-zinc-300 hover:border-emerald-400/40 hover:text-white"
+                            title="تعديل الباقة والاشتراك"
+                          >
+                            <Edit3 className="h-3.5 w-3.5" />
+                          </button>
+                          <Link
+                            href={`/admin/merchants/${m.id}`}
+                            className="grid h-8 w-8 place-items-center rounded-lg border border-white/10 text-zinc-300 hover:border-emerald-400/40 hover:text-white"
+                            title="فتح ملف التاجر الكامل"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                          </Link>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {!filteredMerchants.length ? (
+                  <tr>
+                    <td colSpan={7} className="p-8 text-center text-xs font-semibold text-zinc-400">
+                      لا توجد متاجر مطابقة لمعايير البحث الحالية.
+                    </td>
+                  </tr>
+                ) : null}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : null}
+
+      {/* ==================== C. PLANS MANAGEMENT ==================== */}
+      {activeTab === 'plans' ? (
+        <PlanEditorSection
+          plans={plans}
+          onChanged={refreshAllData}
+          onNotify={notify}
+        />
+      ) : null}
+
+      {/* ==================== D. PAYMENTS QUEUE ==================== */}
+      {activeTab === 'payments' ? (
+        <div className="space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap gap-1.5 rounded-xl border border-white/10 bg-[#0b1612] p-1">
+              {(
+                [
+                  ['all', `الكل (${payments.length})`],
+                  ['pending', `معلق (${pendingPayments})`],
+                  ['approved', 'مقبول'],
+                  ['rejected', 'مرفوض'],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setPaymentStatusFilter(key)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
+                    paymentStatusFilter === key
+                      ? 'bg-emerald-400 text-[#062116]'
+                      : 'text-zinc-300 hover:text-white'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="overflow-x-auto rounded-xl border border-white/10 bg-[#0b1612]">
+            <table className="min-w-[900px] w-full border-collapse text-right text-xs">
+              <thead>
+                <tr className="border-b border-white/10 bg-[#07110e] text-[11px] font-black text-zinc-400">
+                  <th className="p-3.5">التاريخ</th>
+                  <th className="p-3.5">المتجر</th>
+                  <th className="p-3.5">المبلغ</th>
+                  <th className="p-3.5">طريقة التحويل</th>
+                  <th className="p-3.5">بيانات المرسل</th>
+                  <th className="p-3.5">ملاحظات</th>
+                  <th className="p-3.5">الحالة</th>
+                  <th className="p-3.5">إجراء</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/8">
+                {filteredPayments.map((p) => (
+                  <tr key={p.id} className="hover:bg-white/[0.02]">
+                    <td className="p-3.5 text-zinc-400">{new Date(p.createdAt).toLocaleString('en-GB')}</td>
+                    <td className="p-3.5 font-black text-white">{p.tenant.storeName}</td>
+                    <td className="p-3.5 font-black tabular-nums text-emerald-300">{p.amount.toFixed(2)} EGP</td>
+                    <td className="p-3.5 font-bold text-zinc-200">
+                      {p.method === 'instapay'
+                        ? 'إنستا باي'
+                        : p.method === 'bank_transfer'
+                          ? 'تحويل بنكي'
+                          : 'فودافون كاش'}
+                    </td>
+                    <td className="p-3.5 font-mono text-zinc-300" dir="ltr">
+                      {p.senderIdentifier}
+                    </td>
+                    <td className="max-w-xs truncate p-3.5 text-zinc-400">{p.notes || '—'}</td>
+                    <td className="p-3.5">
+                      <span
+                        className={`rounded-md px-2 py-1 text-[10px] font-black ${
+                          p.status === 'approved'
+                            ? 'bg-emerald-400/15 text-emerald-300'
+                            : p.status === 'rejected'
+                              ? 'bg-rose-400/15 text-rose-200'
+                              : 'bg-amber-400/15 text-amber-200'
+                        }`}
+                      >
+                        {p.status === 'approved' ? 'تم القبول' : p.status === 'rejected' ? 'مرفوض' : 'بانتظار المراجعة'}
+                      </span>
+                    </td>
+                    <td className="p-3.5">
+                      {p.status === 'pending' ? (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPaymentActionModal({
+                                id: p.id,
+                                storeName: p.tenant.storeName,
+                                amount: p.amount,
+                                mode: 'approve',
+                              });
+                              setPaymentActionNote('تم التحقق من التحويل وشحن رصيد المتجر');
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-400/15 px-2.5 py-1.5 text-[11px] font-black text-emerald-200 hover:bg-emerald-400/25"
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                            قبول
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPaymentActionModal({
+                                id: p.id,
+                                storeName: p.tenant.storeName,
+                                amount: p.amount,
+                                mode: 'reject',
+                              });
+                              setPaymentActionNote('');
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg bg-rose-400/15 px-2.5 py-1.5 text-[11px] font-black text-rose-200 hover:bg-rose-400/25"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                            رفض
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="text-[11px] text-zinc-500">
+                          {p.approvedBy?.username ? `بواسطة @${p.approvedBy.username}` : '—'}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+                {!filteredPayments.length ? (
+                  <tr>
+                    <td colSpan={8} className="p-8 text-center text-xs font-semibold text-zinc-400">
+                      لا توجد طلبات شحن في هذا القسم حالياً.
+                    </td>
+                  </tr>
+                ) : null}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : null}
+
+      {/* ==================== E. REFERRALS ==================== */}
+      {activeTab === 'referrals' ? (
+        <div className="space-y-6">
+          <div className="grid gap-4 lg:grid-cols-3">
+            <form
+              onSubmit={handleSaveReferralSettings}
+              className="rounded-xl border border-white/10 bg-[#0b1612] p-5 lg:col-span-1"
+            >
+              <h2 className="flex items-center gap-2 text-sm font-black text-white">
+                <HandCoins className="h-4 w-4 text-emerald-300" />
+                إعدادات برنامج الإحالة
+              </h2>
+              <p className="mt-2 text-xs leading-6 text-zinc-400">
+                تُحجز النسبة والخصم وقت إنشاء الرابط والتسجيل لحفظ حقوق التجار السابقين.
+              </p>
+              <label className="mt-4 flex cursor-pointer items-center gap-2 text-xs font-bold text-zinc-200">
+                <input
+                  type="checkbox"
+                  checked={referralForm.enabled}
+                  onChange={(event) => setReferralForm({ ...referralForm, enabled: event.target.checked })}
+                  className="h-4 w-4 accent-emerald-400"
+                />
+                تشغيل نظام الإحالات
+              </label>
+              <label className="mt-4 block text-xs font-bold text-zinc-300">
+                نسبة العمولة الافتراضية (%)
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.01"
+                  value={referralForm.rate}
+                  onChange={(event) => setReferralForm({ ...referralForm, rate: Number(event.target.value) })}
+                  className="mt-1.5 w-full rounded-lg border border-white/10 bg-[#07110e] px-3 py-2.5 text-sm font-bold text-white outline-none focus:border-emerald-400"
+                />
+              </label>
+              <label className="mt-3 block text-xs font-bold text-zinc-300">
+                خصم أول اشتراك للمدعو (EGP)
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={referralForm.firstMonthDiscountAmount}
+                  onChange={(event) =>
+                    setReferralForm({ ...referralForm, firstMonthDiscountAmount: Number(event.target.value) })
+                  }
+                  className="mt-1.5 w-full rounded-lg border border-white/10 bg-[#07110e] px-3 py-2.5 text-sm font-bold text-white outline-none focus:border-emerald-400"
+                />
+              </label>
+              <label className="mt-3 block text-xs font-bold text-zinc-300">
+                الحد الأدنى للسحب (EGP)
+                <input
+                  type="number"
+                  min="1"
+                  step="0.01"
+                  value={referralForm.minimumPayout}
+                  onChange={(event) => setReferralForm({ ...referralForm, minimumPayout: Number(event.target.value) })}
+                  className="mt-1.5 w-full rounded-lg border border-white/10 bg-[#07110e] px-3 py-2.5 text-sm font-bold text-white outline-none focus:border-emerald-400"
+                />
+              </label>
+              <button
+                disabled={isPending}
+                className="mt-5 min-h-10 w-full rounded-lg bg-emerald-400 px-4 text-xs font-black text-[#062116] hover:bg-emerald-300 disabled:opacity-60"
+              >
+                حفظ إعدادات الإحالة
+              </button>
+            </form>
+
+            <div className="grid gap-3 sm:grid-cols-3 lg:col-span-2 lg:content-start">
+              <div className="rounded-xl border border-white/10 bg-[#0b1612] p-5">
+                <p className="text-xs font-bold text-zinc-400">إجمالي عمولات الإحالة</p>
+                <p className="mt-3 text-2xl font-black tabular-nums text-emerald-300">
+                  {Number(referrals?.totals?.commissions || 0).toFixed(2)} EGP
+                </p>
+              </div>
+              <div className="rounded-xl border border-white/10 bg-[#0b1612] p-5">
+                <p className="text-xs font-bold text-zinc-400">تجار عبر إحالة</p>
+                <p className="mt-3 text-2xl font-black tabular-nums text-white">
+                  {referrals?.totals?.referrals || 0}
+                </p>
+              </div>
+              <div className="rounded-xl border border-white/10 bg-[#0b1612] p-5">
+                <p className="text-xs font-bold text-zinc-400">سحوبات بانتظار التحويل</p>
+                <p className="mt-3 text-2xl font-black tabular-nums text-amber-300">
+                  {Number(referrals?.totals?.pendingPayouts || 0).toFixed(2)} EGP
+                </p>
               </div>
             </div>
-          )}
+          </div>
 
-        </section>
-      </main>
+          <section className="rounded-xl border border-white/10 bg-[#0b1612] p-5">
+            <h2 className="text-sm font-black text-white">طلبات سحب أرباح الإحالة</h2>
+            <div className="mt-4 overflow-x-auto">
+              <table className="min-w-[760px] w-full text-right text-xs">
+                <thead className="border-b border-white/10 text-zinc-400">
+                  <tr>
+                    <th className="pb-3">التاجر</th>
+                    <th className="pb-3">المبلغ</th>
+                    <th className="pb-3">طريقة الاستلام</th>
+                    <th className="pb-3">البيانات</th>
+                    <th className="pb-3">التاريخ</th>
+                    <th className="pb-3">إجراء</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/8">
+                  {referrals?.payoutRequests?.map((request: any) => (
+                    <tr key={request.id}>
+                      <td className="py-3 font-bold text-white">{request.tenant.storeName}</td>
+                      <td className="py-3 font-black tabular-nums text-emerald-300">
+                        {Number(request.amount).toFixed(2)} EGP
+                      </td>
+                      <td className="py-3 text-zinc-300">{request.method}</td>
+                      <td className="py-3 font-mono text-zinc-300">{request.accountIdentifier}</td>
+                      <td className="py-3 text-zinc-400">
+                        {new Date(request.requestedAt).toLocaleDateString('ar-EG')}
+                      </td>
+                      <td className="py-3">
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPayoutActionModal({
+                                id: request.id,
+                                storeName: request.tenant.storeName,
+                                amount: Number(request.amount),
+                                status: 'paid',
+                              });
+                              setPayoutActionNote('');
+                            }}
+                            className="rounded-lg bg-emerald-400/15 px-2.5 py-1.5 font-black text-emerald-200 hover:bg-emerald-400/25"
+                          >
+                            تم التحويل
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPayoutActionModal({
+                                id: request.id,
+                                storeName: request.tenant.storeName,
+                                amount: Number(request.amount),
+                                status: 'rejected',
+                              });
+                              setPayoutActionNote('');
+                            }}
+                            className="rounded-lg bg-rose-400/15 px-2.5 py-1.5 font-black text-rose-200 hover:bg-rose-400/25"
+                          >
+                            رفض
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                  {!referrals?.payoutRequests?.length ? (
+                    <tr>
+                      <td colSpan={6} className="py-6 text-center text-zinc-400">
+                        لا توجد طلبات سحب معلقة.
+                      </td>
+                    </tr>
+                  ) : null}
+                </tbody>
+              </table>
+            </div>
+          </section>
 
-      {/* 3. MODALS POPUPS */}
-      {modalType && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-          
-          {/* Create Merchant Modal */}
-          {modalType === 'create' && (
-            <div role="dialog" aria-modal="true" className="max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-2xl border border-zinc-700 bg-zinc-900 p-5 text-right shadow-2xl animate-fadeUp sm:p-6">
-              <h3 className="text-sm font-black text-white mb-6">إنشاء متجر وحساب إداري لتاجر جديد</h3>
-              <form onSubmit={handleCreateSubmit} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-bold text-zinc-400 mb-2">اسم متجر التاجر</label>
+          <section className="rounded-xl border border-white/10 bg-[#0b1612] p-5">
+            <h2 className="text-sm font-black text-white">برامج الإحالة للتجار</h2>
+            <div className="mt-4 overflow-x-auto">
+              <table className="min-w-[800px] w-full text-right text-xs">
+                <thead className="border-b border-white/10 text-zinc-400">
+                  <tr>
+                    <th className="pb-3">التاجر</th>
+                    <th className="pb-3">رمز الإحالة</th>
+                    <th className="pb-3">النسبة</th>
+                    <th className="pb-3">المدعوون</th>
+                    <th className="pb-3">متاح</th>
+                    <th className="pb-3">إجراء</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/8">
+                  {referrals?.programs?.map((program: any) => (
+                    <tr key={program.id}>
+                      <td className="py-3 font-bold text-white">{program.tenant.storeName}</td>
+                      <td className="py-3 font-mono text-zinc-300">{program.code}</td>
+                      <td className="py-3 text-emerald-300">{Number(program.commissionRate).toFixed(0)}%</td>
+                      <td className="py-3 text-zinc-200">{program._count.attributions}</td>
+                      <td className="py-3 tabular-nums text-zinc-200">
+                        {Number(program.availableBalance).toFixed(2)} EGP
+                      </td>
+                      <td className="py-3">
+                        <Link
+                          href={`/admin/merchants/${program.tenant.id}`}
+                          className="inline-flex items-center gap-1 rounded-lg border border-white/15 px-2.5 py-1.5 font-bold text-zinc-100 hover:bg-white/5"
+                        >
+                          فتح الملف
+                          <Send className="h-3 w-3" />
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      ) : null}
+
+      {/* ==================== MODALS ==================== */}
+
+      {/* 1. Merchant Credentials Modal */}
+      {credentialsMerchant ? (
+        <MerchantCredentialsModal
+          storeName={credentialsMerchant.storeName}
+          users={credentialsMerchant.users || []}
+          encryptionReady={encryptionReady}
+          onClose={() => setCredentialsMerchantId(null)}
+          onUpdated={refreshAllData}
+          onNotify={notify}
+        />
+      ) : null}
+
+      {/* 2. Create Merchant Modal */}
+      {modalType === 'create' ? (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto rounded-2xl border border-white/15 bg-[#0b1612] p-5 shadow-2xl sm:p-6"
+          >
+            <div className="mb-5 flex items-center justify-between border-b border-white/10 pb-4">
+              <h3 className="flex items-center gap-2 text-base font-black text-white">
+                <UserCheck className="h-5 w-5 text-emerald-300" />
+                إضافة متجر وتاجر جديد
+              </h3>
+              <button
+                type="button"
+                onClick={() => setModalType(null)}
+                className="grid h-8 w-8 place-items-center rounded-lg border border-white/10 text-zinc-400 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <form onSubmit={handleCreateSubmit} className="space-y-4">
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-bold text-zinc-300">اسم المتجر</span>
+                <input
+                  required
+                  value={createForm.storeName}
+                  onChange={(e) => setCreateForm({ ...createForm, storeName: e.target.value })}
+                  placeholder="مثال: متجر النجوم الرقمي"
+                  className="w-full rounded-xl border border-white/10 bg-[#07110e] px-3.5 py-2.5 text-sm font-bold text-white outline-none focus:border-emerald-400"
+                />
+              </label>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block">
+                  <span className="mb-1.5 block text-xs font-bold text-zinc-300">اسم المستخدم</span>
                   <input
-                    type="text"
-                    value={createForm.storeName}
-                    onChange={(e) => setCreateForm({ ...createForm, storeName: e.target.value })}
-                    placeholder="مثال: متجر كابونجا الرقمي"
-                    className="w-full px-4 py-3 bg-zinc-950 border border-zinc-800 rounded-xl text-white text-xs focus:outline-none focus:border-emerald-500"
                     required
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-zinc-400 mb-2">اسم مستخدم لوحة التحكم (Username)</label>
-                  <input
-                    type="text"
+                    dir="ltr"
                     value={createForm.usernameInput}
                     onChange={(e) => setCreateForm({ ...createForm, usernameInput: e.target.value })}
-                    placeholder="اسم تسجيل الدخول للتاجر"
-                    className="w-full px-4 py-3 bg-zinc-950 border border-zinc-800 rounded-xl text-white text-xs focus:outline-none focus:border-emerald-500 text-left"
-                    dir="ltr"
-                    required
+                    placeholder="merchant_name"
+                    className="w-full rounded-xl border border-white/10 bg-[#07110e] px-3.5 py-2.5 font-mono text-sm font-bold text-white outline-none focus:border-emerald-400"
                   />
+                </label>
+
+                <label className="block">
+                  <span className="mb-1.5 block text-xs font-bold text-zinc-300">الباقة</span>
+                  <select
+                    value={createForm.planCode}
+                    onChange={(e) => setCreateForm({ ...createForm, planCode: e.target.value })}
+                    className="w-full rounded-xl border border-white/10 bg-[#07110e] px-3 py-2.5 text-sm font-bold text-white outline-none focus:border-emerald-400"
+                  >
+                    {plans.map((p) => (
+                      <option key={p.code} value={p.code}>
+                        {p.name} ({formatLimitNumber(p.maxCustomers, 'عميل')})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <div>
+                <div className="mb-1.5 flex items-center justify-between">
+                  <span className="text-xs font-bold text-zinc-300">كلمة المرور (تُحفظ مشفّرة للنسخ لاحقاً)</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCreateForm({ ...createForm, passwordInput: generateStrongPassword(12) });
+                      setShowCreatePassword(true);
+                    }}
+                    className="text-[11px] font-black text-emerald-300 hover:underline"
+                  >
+                    توليد كلمة مرور قوية
+                  </button>
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-zinc-400 mb-2">كلمة مرور الحساب</label>
+                <div className="relative">
                   <input
-                    type="password"
+                    required
+                    dir="ltr"
+                    type={showCreatePassword ? 'text' : 'password'}
                     value={createForm.passwordInput}
                     onChange={(e) => setCreateForm({ ...createForm, passwordInput: e.target.value })}
-                    className="w-full px-4 py-3 bg-zinc-950 border border-zinc-800 rounded-xl text-white text-xs focus:outline-none focus:border-emerald-500 text-left"
-                    dir="ltr"
-                    required
+                    className="w-full rounded-xl border border-white/10 bg-[#07110e] py-2.5 pr-3.5 pl-10 font-mono text-sm font-bold text-white outline-none focus:border-emerald-400"
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowCreatePassword((s) => !s)}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white"
+                  >
+                    {showCreatePassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-zinc-400 mb-2">رمز إحالة (اختياري)</label>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block">
+                  <span className="mb-1.5 block text-xs font-bold text-zinc-300">مدة التفعيل المبدئية (أيام)</span>
                   <input
-                    type="text"
+                    type="number"
+                    min="1"
+                    max="3650"
+                    value={createForm.trialDays}
+                    onChange={(e) => setCreateForm({ ...createForm, trialDays: Number(e.target.value) })}
+                    className="w-full rounded-xl border border-white/10 bg-[#07110e] px-3.5 py-2.5 text-sm font-bold tabular-nums text-white outline-none focus:border-emerald-400"
+                  />
+                  <div className="mt-1.5 flex gap-1.5">
+                    {[14, 30, 90, 365].map((days) => (
+                      <button
+                        key={days}
+                        type="button"
+                        onClick={() => setCreateForm({ ...createForm, trialDays: days })}
+                        className="rounded border border-white/10 px-2 py-0.5 text-[10px] font-bold text-zinc-300 hover:border-emerald-400/40"
+                      >
+                        {days === 365 ? 'سنة' : `${days} يوم`}
+                      </button>
+                    ))}
+                  </div>
+                </label>
+
+                <label className="block">
+                  <span className="mb-1.5 block text-xs font-bold text-zinc-300">رمز إحالة (اختياري)</span>
+                  <input
+                    dir="ltr"
                     value={createForm.referralCode}
                     onChange={(e) => setCreateForm({ ...createForm, referralCode: e.target.value.toUpperCase() })}
                     placeholder="NZ-XXXXXXXX"
-                    className="w-full px-4 py-3 bg-zinc-950 border border-zinc-800 rounded-xl text-white text-xs focus:outline-none focus:border-emerald-500 text-left font-mono"
-                    dir="ltr"
+                    className="w-full rounded-xl border border-white/10 bg-[#07110e] px-3.5 py-2.5 font-mono text-sm font-bold text-white outline-none focus:border-emerald-400"
                   />
-                  <p className="mt-1 text-[10px] leading-5 text-zinc-500">إن أدخلته، يُربط التاجر الجديد بصاحب الرمز ويحصل صاحبه على عمولة عند التجديد.</p>
-                </div>
+                </label>
+              </div>
 
-                <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row">
-                  <button
-                    type="submit"
-                    disabled={isPending}
-                    className="flex-1 py-3 bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold rounded-xl cursor-pointer"
-                  >
-                    إنشاء حساب المتجر
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setModalType(null)}
-                    className="flex-1 py-3 bg-zinc-800 hover:bg-zinc-700 text-zinc-400 hover:text-white text-xs font-bold rounded-xl cursor-pointer"
-                  >
-                    إلغاء
-                  </button>
-                </div>
-              </form>
+              <div className="flex flex-col-reverse gap-2.5 border-t border-white/10 pt-4 sm:flex-row">
+                <button
+                  type="submit"
+                  disabled={isPending}
+                  className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-400 text-sm font-black text-[#062116] hover:bg-emerald-300 disabled:opacity-50"
+                >
+                  {isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                  إنشاء المتجر وعرض بيانات الدخول
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModalType(null)}
+                  className="min-h-11 rounded-xl border border-white/10 px-5 text-sm font-bold text-zinc-300 hover:bg-white/5"
+                >
+                  إلغاء
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      ) : null}
+
+      {/* 3. Created Credentials Instant Copy Modal */}
+      {modalType === 'created_creds' && createdCredentials ? (
+        <div className="fixed inset-0 z-[75] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl border border-emerald-400/40 bg-[#0b1612] p-6 shadow-2xl">
+            <h3 className="text-base font-black text-emerald-300">تم إنشاء المتجر بنجاح!</h3>
+            <p className="mt-1.5 text-xs text-zinc-400">
+              انسخ رسالة الدخول الجاهزة وأرسلها مباشرة لصاحب متجر «{createdCredentials.storeName}».
+            </p>
+            <div className="mt-4 space-y-2 rounded-xl border border-white/10 bg-[#07110e] p-4 text-xs">
+              <div className="flex justify-between">
+                <span className="text-zinc-400">اسم المستخدم:</span>
+                <span className="font-mono font-black text-white" dir="ltr">
+                  {createdCredentials.username}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-zinc-400">كلمة المرور:</span>
+                <span className="font-mono font-black text-emerald-300" dir="ltr">
+                  {createdCredentials.password}
+                </span>
+              </div>
             </div>
-          )}
+            <div className="mt-5 flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const loginUrl =
+                    typeof window !== 'undefined' ? `${window.location.origin}/login` : '/login';
+                  void copyQuick(
+                    buildMerchantLoginShareText({
+                      storeName: createdCredentials.storeName,
+                      username: createdCredentials.username,
+                      password: createdCredentials.password,
+                      loginUrl,
+                    }),
+                    'رسالة الدخول الكاملة',
+                  );
+                }}
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-400 px-4 text-xs font-black text-[#062116] hover:bg-emerald-300"
+              >
+                <Share2 className="h-4 w-4" />
+                نسخ رسالة الدخول كاملة
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setModalType(null);
+                  setCreatedCredentials(null);
+                }}
+                className="min-h-10 rounded-xl border border-white/10 text-xs font-bold text-zinc-300 hover:bg-white/5"
+              >
+                إغلاق
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
-          {/* Edit SaaS Settings Modal */}
-          {modalType === 'edit' && (
-            <div role="dialog" aria-modal="true" className="max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-2xl border border-zinc-700 bg-zinc-900 p-5 text-right shadow-2xl animate-fadeUp sm:p-6">
-              <h3 className="text-sm font-black text-white mb-2">تعديل اشتراك متجر: {selectedMerchant?.storeName}</h3>
-              <p className="text-[10px] text-zinc-500 font-bold mb-6">معرف المستأجر: {selectedMerchant?.id}</p>
-              <form onSubmit={handleEditSubmit} className="space-y-4">
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <label className="block text-xs font-bold text-zinc-400 mb-2">باقة الاشتراك</label>
-                    <select
-                      value={editForm.plan}
-                      onChange={(e) => setEditForm({ ...editForm, plan: e.target.value })}
-                      className="w-full px-4 py-3 bg-zinc-950 border border-zinc-800 rounded-xl text-white text-xs focus:outline-none cursor-pointer"
-                    >
-                      <option value="free_trial">فترة تجريبية</option>
-                      <option value="basic">باقة أساسية</option>
-                      <option value="premium">باقة احترافية</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-zinc-400 mb-2">حالة الاشتراك</label>
-                    <select
-                      value={editForm.status}
-                      onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}
-                      className="w-full px-4 py-3 bg-zinc-950 border border-zinc-800 rounded-xl text-white text-xs focus:outline-none cursor-pointer"
-                    >
-                      <option value="active">نشط (مفتوح)</option>
-                      <option value="suspended">موقف (مغلق)</option>
-                    </select>
-                  </div>
-                </div>
+      {/* 4. Edit Merchant SaaS Modal */}
+      {modalType === 'edit' && selectedMerchant ? (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto rounded-2xl border border-white/15 bg-[#0b1612] p-5 shadow-2xl sm:p-6"
+          >
+            <div className="mb-5 flex items-start justify-between gap-3 border-b border-white/10 pb-4">
+              <div>
+                <h3 className="text-base font-black text-white">تعديل اشتراك: {selectedMerchant.storeName}</h3>
+                <p className="mt-1 font-mono text-[11px] text-zinc-400">{selectedMerchant.id}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalType(null)}
+                className="grid h-8 w-8 place-items-center rounded-lg border border-white/10 text-zinc-400 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
 
+            <form onSubmit={handleEditSubmit} className="space-y-4">
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-bold text-zinc-300">اسم المتجر</span>
+                <input
+                  value={editForm.storeName}
+                  onChange={(e) => setEditForm({ ...editForm, storeName: e.target.value })}
+                  className="w-full rounded-xl border border-white/10 bg-[#07110e] px-3.5 py-2.5 text-sm font-bold text-white outline-none focus:border-emerald-400"
+                />
+              </label>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block">
+                  <span className="mb-1.5 block text-xs font-bold text-zinc-300">باقة الاشتراك</span>
+                  <select
+                    value={editForm.plan}
+                    onChange={(e) => setEditForm({ ...editForm, plan: e.target.value })}
+                    className="w-full rounded-xl border border-white/10 bg-[#07110e] px-3 py-2.5 text-sm font-bold text-white outline-none focus:border-emerald-400"
+                  >
+                    {plans.map((p) => (
+                      <option key={p.code} value={p.code}>
+                        {p.name} — {formatLimitNumber(p.maxCustomers, 'عميل')}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block">
+                  <span className="mb-1.5 block text-xs font-bold text-zinc-300">حالة الاشتراك</span>
+                  <select
+                    value={editForm.status}
+                    onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}
+                    className="w-full rounded-xl border border-white/10 bg-[#07110e] px-3 py-2.5 text-sm font-bold text-white outline-none focus:border-emerald-400"
+                  >
+                    <option value="active">نشط (مفتوح)</option>
+                    <option value="suspended">موقوف</option>
+                    <option value="expired">منتهي</option>
+                  </select>
+                </label>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-bold text-zinc-400 mb-2">تاريخ انتهاء الاشتراك</label>
+                  <label className="mb-1.5 block text-xs font-bold text-zinc-300">تاريخ الانتهاء</label>
                   <input
                     type="date"
                     value={editForm.expiry}
                     onChange={(e) => setEditForm({ ...editForm, expiry: e.target.value })}
-                    className="w-full px-4 py-3 bg-zinc-950 border border-zinc-800 rounded-xl text-white text-xs focus:outline-none"
+                    className="w-full rounded-xl border border-white/10 bg-[#07110e] px-3 py-2.5 text-sm font-bold text-white outline-none focus:border-emerald-400"
                   />
+                  <div className="mt-1.5 flex gap-1.5">
+                    {[
+                      [30, '+30 يوم'],
+                      [90, '+3 شهور'],
+                      [365, '+سنة'],
+                    ].map(([days, label]) => (
+                      <button
+                        key={String(days)}
+                        type="button"
+                        onClick={() =>
+                          setEditForm((curr) => ({
+                            ...curr,
+                            expiry: extendDateByDays(curr.expiry, Number(days)),
+                          }))
+                        }
+                        className="rounded border border-white/10 px-2 py-0.5 text-[10px] font-bold text-emerald-200 hover:border-emerald-400/40"
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-zinc-400 mb-2">رصيد التاجر في المنصة</label>
+                <label className="block">
+                  <span className="mb-1.5 block text-xs font-bold text-zinc-300">رصيد التاجر (EGP)</span>
                   <input
                     type="number"
+                    min="0"
+                    step="0.01"
                     value={editForm.balance}
                     onChange={(e) => setEditForm({ ...editForm, balance: Number(e.target.value) })}
-                    className="w-full px-4 py-3 bg-zinc-950 border border-zinc-800 rounded-xl text-white text-xs focus:outline-none"
+                    className="w-full rounded-xl border border-white/10 bg-[#07110e] px-3.5 py-2.5 text-sm font-bold tabular-nums text-white outline-none focus:border-emerald-400"
                   />
-                </div>
+                </label>
+              </div>
 
-                <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row">
-                  <button
-                    type="submit"
-                    disabled={isPending}
-                    className="flex-1 py-3 bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold rounded-xl cursor-pointer"
-                  >
-                    تحديث البيانات
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setModalType(null)}
-                    className="flex-1 py-3 bg-zinc-800 hover:bg-zinc-700 text-zinc-400 hover:text-white text-xs font-bold rounded-xl cursor-pointer"
-                  >
-                    إلغاء
-                  </button>
-                </div>
-              </form>
-            </div>
-          )}
+              {/* Optional Custom Limits Override */}
+              <div className="rounded-xl border border-white/10 bg-[#07110e] p-3.5">
+                <label className="flex cursor-pointer items-center gap-2 text-xs font-black text-zinc-200">
+                  <input
+                    type="checkbox"
+                    checked={editForm.useCustomLimits}
+                    onChange={(e) => setEditForm({ ...editForm, useCustomLimits: e.target.checked })}
+                    className="h-4 w-4 accent-emerald-400"
+                  />
+                  تخصيص حدود استثنائية لهذا المتجر (بدلاً من حدود الباقة)
+                </label>
 
+                {editForm.useCustomLimits ? (
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    <div className="rounded-lg border border-white/10 bg-[#0b1612] p-2.5">
+                      <div className="mb-1.5 flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-zinc-300">حد العملاء</span>
+                        <label className="flex cursor-pointer items-center gap-1 text-[10px] font-black text-emerald-300">
+                          <input
+                            type="checkbox"
+                            checked={editForm.maxCustomersUnlimited}
+                            onChange={(e) =>
+                              setEditForm({ ...editForm, maxCustomersUnlimited: e.target.checked })
+                            }
+                            className="h-3.5 w-3.5 accent-emerald-400"
+                          />
+                          بلا حدود
+                        </label>
+                      </div>
+                      <input
+                        type="number"
+                        min="1"
+                        disabled={editForm.maxCustomersUnlimited}
+                        value={editForm.maxCustomersUnlimited ? '' : editForm.maxCustomers}
+                        placeholder="∞ بلا حدود"
+                        onChange={(e) => setEditForm({ ...editForm, maxCustomers: e.target.value })}
+                        className="w-full rounded-lg border border-white/10 bg-[#07110e] px-2.5 py-1.5 text-xs font-bold text-white outline-none disabled:opacity-50"
+                      />
+                    </div>
+
+                    <div className="rounded-lg border border-white/10 bg-[#0b1612] p-2.5">
+                      <div className="mb-1.5 flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-zinc-300">حد المستخدمين</span>
+                        <label className="flex cursor-pointer items-center gap-1 text-[10px] font-black text-emerald-300">
+                          <input
+                            type="checkbox"
+                            checked={editForm.maxUsersUnlimited}
+                            onChange={(e) => setEditForm({ ...editForm, maxUsersUnlimited: e.target.checked })}
+                            className="h-3.5 w-3.5 accent-emerald-400"
+                          />
+                          بلا حدود
+                        </label>
+                      </div>
+                      <input
+                        type="number"
+                        min="1"
+                        disabled={editForm.maxUsersUnlimited}
+                        value={editForm.maxUsersUnlimited ? '' : editForm.maxUsers}
+                        placeholder="∞ بلا حدود"
+                        onChange={(e) => setEditForm({ ...editForm, maxUsers: e.target.value })}
+                        className="w-full rounded-lg border border-white/10 bg-[#07110e] px-2.5 py-1.5 text-xs font-bold text-white outline-none disabled:opacity-50"
+                      />
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="flex flex-col-reverse gap-2.5 border-t border-white/10 pt-4 sm:flex-row">
+                <button
+                  type="submit"
+                  disabled={isPending}
+                  className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-400 text-sm font-black text-[#062116] hover:bg-emerald-300 disabled:opacity-50"
+                >
+                  {isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                  حفظ التعديلات
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModalType(null)}
+                  className="min-h-11 rounded-xl border border-white/10 px-5 text-sm font-bold text-zinc-300 hover:bg-white/5"
+                >
+                  إلغاء
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
-      )}
+      ) : null}
 
-      <nav aria-label="التنقل الرئيسي للمالك" className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-3 border-t border-zinc-700 bg-zinc-950/95 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur lg:hidden">
-        <button onClick={() => chooseTab('stats')} className={`flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-black ${activeTab === 'stats' ? 'bg-emerald-500 text-black' : 'text-white'}`}><LayoutDashboard className="h-5 w-5" />الرئيسية</button>
-        <button onClick={() => chooseTab('merchants')} className={`flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-black ${activeTab === 'merchants' ? 'bg-emerald-500 text-black' : 'text-white'}`}><Users className="h-5 w-5" />التجار</button>
-        <button onClick={() => chooseTab('payments')} className={`relative flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-black ${activeTab === 'payments' ? 'bg-emerald-500 text-black' : 'text-white'}`}><Coins className="h-5 w-5" />الطلبات{pendingPayments ? <span className="absolute right-5 top-1 rounded-full bg-amber-400 px-1.5 text-[10px] text-black">{pendingPayments}</span> : null}</button>
-      </nav>
-    </div>
+      {/* 5. Payment Approve/Reject Modal */}
+      {paymentActionModal ? (
+        <div className="fixed inset-0 z-[75] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <form
+            onSubmit={handleConfirmPaymentAction}
+            className="w-full max-w-md rounded-2xl border border-white/15 bg-[#0b1612] p-5 shadow-2xl"
+          >
+            <h3 className="text-base font-black text-white">
+              {paymentActionModal.mode === 'approve' ? 'اعتماد طلب الشحن' : 'رفض طلب الشحن'}
+            </h3>
+            <p className="mt-1.5 text-xs text-zinc-400">
+              المتجر: <b className="text-white">{paymentActionModal.storeName}</b> · المبلغ:{' '}
+              <b className="text-emerald-300">{paymentActionModal.amount.toFixed(2)} EGP</b>
+            </p>
+            <label className="mt-4 block">
+              <span className="mb-1.5 block text-xs font-bold text-zinc-300">
+                {paymentActionModal.mode === 'approve' ? 'ملاحظة للتاجر (اختياري)' : 'سبب الرفض (إلزامي)'}
+              </span>
+              <textarea
+                rows={3}
+                required={paymentActionModal.mode === 'reject'}
+                value={paymentActionNote}
+                onChange={(e) => setPaymentActionNote(e.target.value)}
+                placeholder={
+                  paymentActionModal.mode === 'approve'
+                    ? 'تم التحقق وشحن الرصيد...'
+                    : 'اكتب سبب الرفض بوضوح ليظهر للتاجر...'
+                }
+                className="w-full rounded-xl border border-white/10 bg-[#07110e] p-3 text-xs text-white outline-none focus:border-emerald-400"
+              />
+            </label>
+            <div className="mt-4 flex gap-2">
+              <button
+                type="submit"
+                disabled={isPending}
+                className={`flex-1 rounded-xl py-2.5 text-xs font-black disabled:opacity-50 ${
+                  paymentActionModal.mode === 'approve'
+                    ? 'bg-emerald-400 text-[#062116] hover:bg-emerald-300'
+                    : 'bg-rose-500 text-white hover:bg-rose-400'
+                }`}
+              >
+                {paymentActionModal.mode === 'approve' ? 'تأكيد الاعتماد والشحن' : 'تأكيد الرفض'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaymentActionModal(null)}
+                className="flex-1 rounded-xl border border-white/10 py-2.5 text-xs font-bold text-zinc-300 hover:bg-white/5"
+              >
+                إلغاء
+              </button>
+            </div>
+          </form>
+        </div>
+      ) : null}
+
+      {/* 6. Referral Payout Review Modal */}
+      {payoutActionModal ? (
+        <div className="fixed inset-0 z-[75] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <form
+            onSubmit={handleConfirmPayoutAction}
+            className="w-full max-w-md rounded-2xl border border-white/15 bg-[#0b1612] p-5 shadow-2xl"
+          >
+            <h3 className="text-base font-black text-white">
+              {payoutActionModal.status === 'paid' ? 'تأكيد تحويل أرباح الإحالة' : 'رفض طلب السحب'}
+            </h3>
+            <p className="mt-1.5 text-xs text-zinc-400">
+              التاجر: <b className="text-white">{payoutActionModal.storeName}</b> · المبلغ:{' '}
+              <b className="text-emerald-300">{payoutActionModal.amount.toFixed(2)} EGP</b>
+            </p>
+            <label className="mt-4 block">
+              <span className="mb-1.5 block text-xs font-bold text-zinc-300">
+                {payoutActionModal.status === 'paid' ? 'مرجع التحويل / ملاحظة (اختياري)' : 'سبب الرفض'}
+              </span>
+              <textarea
+                rows={3}
+                required={payoutActionModal.status === 'rejected'}
+                value={payoutActionNote}
+                onChange={(e) => setPayoutActionNote(e.target.value)}
+                className="w-full rounded-xl border border-white/10 bg-[#07110e] p-3 text-xs text-white outline-none focus:border-emerald-400"
+              />
+            </label>
+            <div className="mt-4 flex gap-2">
+              <button
+                type="submit"
+                disabled={isPending}
+                className={`flex-1 rounded-xl py-2.5 text-xs font-black disabled:opacity-50 ${
+                  payoutActionModal.status === 'paid'
+                    ? 'bg-emerald-400 text-[#062116]'
+                    : 'bg-rose-500 text-white'
+                }`}
+              >
+                تأكيد
+              </button>
+              <button
+                type="button"
+                onClick={() => setPayoutActionModal(null)}
+                className="flex-1 rounded-xl border border-white/10 py-2.5 text-xs font-bold text-zinc-300"
+              >
+                إلغاء
+              </button>
+            </div>
+          </form>
+        </div>
+      ) : null}
+    </AdminShell>
   );
 }

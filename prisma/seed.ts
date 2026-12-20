@@ -41,6 +41,16 @@ async function main() {
         maxMessages: 50000,
         features: ['crm', 'tasks', 'deals', 'telegram_bot', 'automations', 'broadcasts', 'payments', 'reports', 'audit'],
       },
+      {
+        code: 'unlimited',
+        name: 'بلا حدود',
+        priceMonthly: 600,
+        priceYearly: 6000,
+        maxUsers: -1,
+        maxCustomers: -1,
+        maxMessages: -1,
+        features: ['crm', 'tasks', 'deals', 'telegram_bot', 'automations', 'broadcasts', 'payments', 'reports', 'audit', 'priority_support', 'unlimited'],
+      },
     ];
 
     for (const plan of plans) {

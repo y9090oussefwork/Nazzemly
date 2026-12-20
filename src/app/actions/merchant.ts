@@ -5,6 +5,7 @@ import { getActiveTenant } from '@/lib/tenant';
 import { writeAuditLog } from '@/lib/audit';
 import { configureTelegramBot, getTelegramHealth } from '@/lib/telegram-manager';
 import { encryptSecret } from '@/lib/security';
+import { isUnlimited } from '@/lib/plan-limits';
 import { money, requirePositiveMoney } from '@/lib/money';
 import { syncDueRecurringExpenses } from '@/lib/recurring-expenses';
 import { assertMerchantOnboardingComplete } from '@/lib/merchant-onboarding';
@@ -347,7 +348,7 @@ export async function addCustomer(data: {
       where: { id: tenantId },
       select: { maxCustomers: true, _count: { select: { customers: true } } },
     });
-    if (tenant && tenant._count.customers >= tenant.maxCustomers) {
+    if (tenant && !isUnlimited(tenant.maxCustomers) && tenant._count.customers >= tenant.maxCustomers) {
       throw new Error('تم الوصول إلى الحد الأقصى للعملاء في الباقة');
     }
 

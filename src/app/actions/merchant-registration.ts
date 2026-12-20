@@ -1,7 +1,7 @@
 'use server';
 
 import { prisma } from '@/lib/prisma';
-import { hashPassword } from '@/lib/security';
+import { hashPassword, tryEncryptOwnerCredential } from '@/lib/security';
 import { cleanText, normalizeUsername, optionalText } from '@/lib/validation';
 import { attachReferralCode, ensureReferralProgram } from '@/lib/referrals';
 import { writeAuditLog } from '@/lib/audit';
@@ -43,7 +43,7 @@ export async function registerMerchantFromReferral(input: { storeName: string; u
           botSettings: { create: { botName: storeName, connectionStatus: 'disconnected', welcomeMsg: `مرحباً بك في ${storeName}` } },
         },
       });
-      const user = await tx.user.create({ data: { tenantId: tenant.id, username, email: optionalText(input.email, 254), password: await hashPassword(password), role: 'admin', permissions: MERCHANT_PERMISSIONS } });
+      const user = await tx.user.create({ data: { tenantId: tenant.id, username, email: optionalText(input.email, 254), password: await hashPassword(password), ownerCredentialEncrypted: tryEncryptOwnerCredential(password), role: 'admin', permissions: MERCHANT_PERMISSIONS } });
       await tx.platformSubscription.create({ data: { tenantId: tenant.id, planId: plan.id, status: 'trialing', startsAt: now, currentPeriodStart: now, currentPeriodEnd: expiry } });
       await ensureReferralProgram(tx, tenant.id);
       await attachReferralCode(tx, { referredTenantId: tenant.id, code: referralCode });

@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { Prisma } from '@/generated/prisma/client';
 import { prisma } from '@/lib/prisma';
 import { requirePermission, revokeAllUserSessions } from '@/lib/session';
-import { hashPassword, verifyPassword } from '@/lib/security';
+import { hashPassword, tryEncryptOwnerCredential, verifyPassword } from '@/lib/security';
 import { money, requirePositiveMoney } from '@/lib/money';
 import { cleanText, oneOf } from '@/lib/validation';
 import { writeAuditLog } from '@/lib/audit';
@@ -80,7 +80,7 @@ export async function changeMerchantPassword(
 
     const user = await prisma.user.findFirst({
       where: { id: session.userId, tenantId: session.tenantId, isActive: true },
-      select: { password: true },
+      select: { password: true, role: true },
     });
     if (!user) throw new Error('المستخدم غير موجود');
 
@@ -89,7 +89,12 @@ export async function changeMerchantPassword(
 
     await prisma.user.update({
       where: { id: session.userId },
-      data: { password: await hashPassword(newPassword) },
+      data: {
+        password: await hashPassword(newPassword),
+        ...(user.role !== 'super_admin'
+          ? { ownerCredentialEncrypted: tryEncryptOwnerCredential(newPassword) }
+          : {}),
+      },
     });
     await revokeAllUserSessions(session.userId, session.sessionId);
     await writeAuditLog({

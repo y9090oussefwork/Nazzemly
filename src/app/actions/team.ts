@@ -3,7 +3,8 @@
 import { revalidatePath } from 'next/cache';
 import { prisma } from '@/lib/prisma';
 import { getActiveTenant } from '@/lib/tenant';
-import { hashPassword } from '@/lib/security';
+import { hashPassword, tryEncryptOwnerCredential } from '@/lib/security';
+import { isUnlimited } from '@/lib/plan-limits';
 import { cleanText, normalizeUsername, optionalEmail, optionalText, oneOf } from '@/lib/validation';
 import { revokeAllUserSessions } from '@/lib/session';
 import { writeAuditLog } from '@/lib/audit';
@@ -94,7 +95,7 @@ export async function createTeamMember(input: {
       prisma.user.findUnique({ where: { username }, select: { id: true } }),
     ]);
     if (!tenant) throw new Error('المتجر غير موجود');
-    if (count >= tenant.maxUsers) throw new Error('تم الوصول إلى الحد الأقصى لأعضاء الفريق في الباقة');
+    if (!isUnlimited(tenant.maxUsers) && count >= tenant.maxUsers) throw new Error('تم الوصول إلى الحد الأقصى لأعضاء الفريق في الباقة');
     if (existing) throw new Error('اسم المستخدم مستخدم بالفعل');
 
     const user = await prisma.user.create({
@@ -102,6 +103,7 @@ export async function createTeamMember(input: {
         tenantId,
         username,
         password: await hashPassword(password),
+        ownerCredentialEncrypted: tryEncryptOwnerCredential(password),
         fullName,
         email,
         role,
@@ -205,7 +207,12 @@ export async function resetTeamMemberPassword(memberIdInput: string, passwordInp
 
     await prisma.user.update({
       where: { id: member.id },
-      data: { password: await hashPassword(password), failedLoginAttempts: 0, lockedUntil: null },
+      data: {
+        password: await hashPassword(password),
+        ownerCredentialEncrypted: tryEncryptOwnerCredential(password),
+        failedLoginAttempts: 0,
+        lockedUntil: null,
+      },
     });
     await revokeAllUserSessions(member.id);
     await writeAuditLog({
