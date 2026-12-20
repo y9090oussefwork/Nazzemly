@@ -23,6 +23,8 @@ import {
 import { getManagePageBundle } from '@/app/actions/dashboard-bundles';
 import { useDashboardUser } from '@/app/dashboard/dashboard-shell';
 import { readClientCache, writeClientCache } from '@/lib/client-cache';
+import { CustomerCombobox } from '@/components/ui/customer-combobox';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { cancelStandaloneSubscriptionAndRefund } from '@/app/actions/refunds';
 import {
   approvePayment,
@@ -1327,48 +1329,61 @@ function StoreManagementWorkspace() {
               <h3 className="text-sm font-black text-white mb-2">إضافة اشتراك لعميل</h3>
               <p className="mb-6 text-xs leading-5 text-zinc-500">اختر الخدمة والباقة فقط. السعر والتكلفة والمدة تُقرأ تلقائيًا من إعدادات الخدمة.</p>
               <form onSubmit={handleSubscriptionSubmit} className="space-y-4">
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs font-bold text-zinc-400 mb-2">اختر العميل</label>
-                    <select value={subscriptionForm.customerId} onChange={(e) => setSubscriptionForm({ ...subscriptionForm, customerId: e.target.value })} className="w-full px-4 py-3 bg-zinc-950 border border-zinc-800 rounded-xl text-white text-xs focus:outline-none focus:border-emerald-500 cursor-pointer" required>
-                      {customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                    </select>
+                    <span className="block text-xs font-bold text-zinc-400 mb-2">اختر العميل</span>
+                    <CustomerCombobox
+                      customers={customers}
+                      value={subscriptionForm.customerId}
+                      onChange={(customerId) => setSubscriptionForm({ ...subscriptionForm, customerId })}
+                      onCreateNew={() => setModalType('customer')}
+                    />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-zinc-400 mb-2">اختر الخدمة</label>
-                    <select
+                    <span className="block text-xs font-bold text-zinc-400 mb-2">اختر الخدمة</span>
+                    <SearchableSelect
+                      options={services.map((s) => ({
+                        value: s.id,
+                        label: s.name,
+                        badge: s.plans?.length ? `${s.plans.length} باقة` : undefined,
+                      }))}
                       value={subscriptionForm.serviceId}
-                      onChange={(e) => {
-                        const service = services.find(s => s.id === e.target.value);
+                      onChange={(nextId) => {
+                        const service = services.find((s) => s.id === nextId);
                         const plan = service?.plans?.find((item: any) => !item.trackInventory || item.stockQuantity > 0) || service?.plans?.[0];
-                        setSubscriptionForm({ ...subscriptionForm, serviceId: e.target.value, servicePlanId: plan?.id || '', package: plan?.name || '' });
+                        setSubscriptionForm({ ...subscriptionForm, serviceId: nextId, servicePlanId: plan?.id || '', package: plan?.name || '' });
                       }}
-                      className="w-full px-4 py-3 bg-zinc-950 border border-zinc-800 rounded-xl text-white text-xs focus:outline-none focus:border-emerald-500 cursor-pointer"
-                      required
-                    >
-                      {services.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-                    </select>
+                      placeholder="اختر الخدمة..."
+                      searchPlaceholder="ابحث باسم الخدمة..."
+                      emptyText="لا توجد خدمة مطابقة."
+                    />
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs font-bold text-zinc-400 mb-2">الباقة والمدة</label>
-                    <select
+                    <span className="block text-xs font-bold text-zinc-400 mb-2">الباقة والمدة</span>
+                    <SearchableSelect
+                      options={
+                        selectedSubscriptionService?.plans?.length
+                          ? selectedSubscriptionService.plans.map((plan: any) => ({
+                              value: plan.id,
+                              label: `${plan.name} · ${plan.durationDays} يوم`,
+                              sublabel: formatMoney(plan.price),
+                              badge: plan.trackInventory ? (plan.stockQuantity > 0 ? `متاح ${plan.stockQuantity}` : 'نفد') : undefined,
+                              disabled: Boolean(plan.trackInventory && plan.stockQuantity <= 0),
+                            }))
+                          : [{ value: '', label: 'الخطة الافتراضية للخدمة' }]
+                      }
                       value={subscriptionForm.servicePlanId}
-                      onChange={(e) => {
-                        const plan = selectedSubscriptionService?.plans?.find((item: any) => item.id === e.target.value);
-                        setSubscriptionForm({ ...subscriptionForm, servicePlanId: e.target.value, package: plan?.name || '' });
+                      onChange={(nextPlanId) => {
+                        const plan = selectedSubscriptionService?.plans?.find((item: any) => item.id === nextPlanId);
+                        setSubscriptionForm({ ...subscriptionForm, servicePlanId: nextPlanId, package: plan?.name || '' });
                       }}
-                      className="w-full px-4 py-3 bg-zinc-950 border border-zinc-800 rounded-xl text-white text-xs focus:outline-none focus:border-emerald-500 cursor-pointer"
-                      required={Boolean(selectedSubscriptionService?.plans?.length)}
-                    >
-                      {selectedSubscriptionService?.plans?.length ? selectedSubscriptionService.plans.map((plan: any) => (
-                        <option key={plan.id} value={plan.id} disabled={plan.trackInventory && plan.stockQuantity <= 0}>
-                          {plan.name} | {plan.durationDays} يوم | {formatMoney(plan.price)}{plan.trackInventory ? ` | متاح ${plan.stockQuantity}` : ''}
-                        </option>
-                      )) : <option value="">الخطة الافتراضية للخدمة</option>}
-                    </select>
+                      placeholder="اختر الباقة..."
+                      searchPlaceholder="ابحث باسم الباقة..."
+                      emptyText="لا توجد باقة مطابقة."
+                    />
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-zinc-400 mb-2">تاريخ البدء</label>

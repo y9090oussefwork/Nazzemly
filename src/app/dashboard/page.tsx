@@ -28,6 +28,8 @@ import { invalidateClientCache, readClientCache, writeClientCache } from '@/lib/
 import { useDashboardUser } from './dashboard-shell';
 import AnalyticsDashboard from './analytics-dashboard';
 import TodayControlCenter from './today-control-center';
+import { CustomerCombobox } from '@/components/ui/customer-combobox';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 
 type Screen = 'today' | 'customers' | 'requests';
 type Modal = 'customer' | 'subscription' | null;
@@ -197,15 +199,29 @@ function DashboardWorkspace() {
   const finalPrice = Math.max(0, basePrice - discountAmount);
   const selectedPlanUnavailable = Boolean(selectedPlan?.trackInventory && selectedPlan.stockQuantity <= 0);
 
+  const [returnToSubscription, setReturnToSubscription] = useState(false);
+
   const submitCustomer = (event: FormEvent) => {
     event.preventDefault();
     startTransition(async () => {
       const result = await addCustomer({ ...customerForm, stage: 'customer' });
       if (result.success) {
+        const created = result.customer as any;
         setNotice('تمت إضافة العميل بنجاح.');
         setCustomerForm({ name: '', phone: '', company: '', notes: '' });
-        setCustomersLoaded(false);
-        setModal(null);
+        if (created?.id) {
+          setCustomers((prev) => [created, ...prev.filter((c) => c.id !== created.id)]);
+        } else {
+          setCustomersLoaded(false);
+        }
+        if (returnToSubscription && created?.id) {
+          setReturnToSubscription(false);
+          setSubscriptionForm((prev) => ({ ...prev, customerId: created.id }));
+          setModal('subscription');
+        } else {
+          setReturnToSubscription(false);
+          setModal(null);
+        }
         await refresh();
       } else {
         setNotice(result.error || 'تعذر إضافة العميل.');
@@ -215,6 +231,14 @@ function DashboardWorkspace() {
 
   const submitSubscription = (event: FormEvent) => {
     event.preventDefault();
+    if (!subscriptionForm.customerId) {
+      setNotice('اختر العميل أولاً قبل حفظ الاشتراك.');
+      return;
+    }
+    if (!subscriptionForm.serviceId) {
+      setNotice('اختر الخدمة أولاً قبل حفظ الاشتراك.');
+      return;
+    }
     startTransition(async () => {
       const result = await addSubscription({
         customerId: subscriptionForm.customerId,
@@ -787,69 +811,73 @@ function DashboardWorkspace() {
               </div>
             ) : (
               <div className="mt-4 space-y-3.5">
-                <Field label="العميل">
-                  <select
-                    required
+                <div>
+                  <span className="mb-1.5 block text-xs font-bold text-[var(--gl-muted)]">العميل</span>
+                  <CustomerCombobox
+                    customers={customers}
                     value={subscriptionForm.customerId}
-                    onChange={(event) => setSubscriptionForm({ ...subscriptionForm, customerId: event.target.value })}
-                    className={inputClass}
-                  >
-                    {customers.map((customer) => (
-                      <option key={customer.id} value={customer.id}>
-                        {customer.name}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-                <Field label="الخدمة">
-                  <select
-                    required
+                    onChange={(customerId) => setSubscriptionForm({ ...subscriptionForm, customerId })}
+                    onCreateNew={() => {
+                      setReturnToSubscription(true);
+                      setModal('customer');
+                    }}
+                  />
+                </div>
+                <div>
+                  <span className="mb-1.5 block text-xs font-bold text-[var(--gl-muted)]">الخدمة</span>
+                  <SearchableSelect
+                    options={services.map((service) => ({
+                      value: service.id,
+                      label: service.name,
+                      badge: service.plans?.length ? `${service.plans.length} باقة` : undefined,
+                      searchText: service.name,
+                    }))}
                     value={subscriptionForm.serviceId}
-                    onChange={(event) => {
-                      const service = services.find((item) => item.id === event.target.value);
+                    onChange={(nextServiceId) => {
+                      const service = services.find((item) => item.id === nextServiceId);
                       const plan =
                         service?.plans?.find((item: any) => !item.trackInventory || item.stockQuantity > 0) ||
                         service?.plans?.[0];
                       setSubscriptionForm({
                         ...subscriptionForm,
-                        serviceId: event.target.value,
+                        serviceId: nextServiceId,
                         servicePlanId: plan?.id || '',
                       });
                     }}
-                    className={inputClass}
-                  >
-                    {services.map((service) => (
-                      <option key={service.id} value={service.id}>
-                        {service.name}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-                <Field label="الباقة والمدة">
-                  <select
-                    required={Boolean(selectedService?.plans?.length)}
-                    value={subscriptionForm.servicePlanId}
-                    onChange={(event) =>
-                      setSubscriptionForm({ ...subscriptionForm, servicePlanId: event.target.value })
+                    placeholder="اختر الخدمة..."
+                    searchPlaceholder="ابحث باسم الخدمة..."
+                    emptyText="لا توجد خدمة مطابقة."
+                    ariaLabel="اختيار الخدمة"
+                  />
+                </div>
+                <div>
+                  <span className="mb-1.5 block text-xs font-bold text-[var(--gl-muted)]">الباقة والمدة</span>
+                  <SearchableSelect
+                    options={
+                      selectedService?.plans?.length
+                        ? selectedService.plans.map((plan: any) => ({
+                            value: plan.id,
+                            label: `${plan.name} · ${plan.durationDays} يوم`,
+                            sublabel: formatMoney(plan.price),
+                            badge: plan.trackInventory
+                              ? plan.stockQuantity > 0
+                                ? `متاح ${plan.stockQuantity}`
+                                : 'نفد المخزون'
+                              : undefined,
+                            disabled: Boolean(plan.trackInventory && plan.stockQuantity <= 0),
+                          }))
+                        : [{ value: '', label: 'الخطة الافتراضية للخدمة' }]
                     }
-                    className={inputClass}
-                  >
-                    {selectedService?.plans?.length ? (
-                      selectedService.plans.map((plan: any) => (
-                        <option
-                          key={plan.id}
-                          value={plan.id}
-                          disabled={plan.trackInventory && plan.stockQuantity <= 0}
-                        >
-                          {plan.name} · {plan.durationDays} يوم · {formatMoney(plan.price)}
-                          {plan.trackInventory ? ` · متاح ${plan.stockQuantity}` : ''}
-                        </option>
-                      ))
-                    ) : (
-                      <option value="">الخطة الافتراضية للخدمة</option>
-                    )}
-                  </select>
-                </Field>
+                    value={subscriptionForm.servicePlanId}
+                    onChange={(servicePlanId) =>
+                      setSubscriptionForm({ ...subscriptionForm, servicePlanId })
+                    }
+                    placeholder="اختر الباقة..."
+                    searchPlaceholder="ابحث باسم الباقة أو المدة..."
+                    emptyText="لا توجد باقة مطابقة."
+                    ariaLabel="اختيار الباقة والمدة"
+                  />
+                </div>
                 <Field label="تاريخ البداية">
                   <input
                     required

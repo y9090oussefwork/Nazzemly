@@ -179,6 +179,7 @@ export async function getCustomers(options?: { search?: string; page?: number; p
               { phone: { contains: search } },
               { email: { contains: search, mode: 'insensitive' as const } },
               { company: { contains: search, mode: 'insensitive' as const } },
+              { tgUsername: { contains: search, mode: 'insensitive' as const } },
             ],
           }
         : {}),
@@ -220,6 +221,45 @@ export async function getCustomers(options?: { search?: string; page?: number; p
     };
   } catch (error) {
     return { success: false, error: errorMessage(error), customers: [] };
+  }
+}
+
+export async function searchCustomersForPicker(rawQuery = '') {
+  try {
+    const { tenantId } = await getActiveTenant('customers');
+    const search = rawQuery.trim().slice(0, 100);
+    const digits = search.replace(/[\s\-+]/g, '');
+
+    const customers = await prisma.customer.findMany({
+      where: {
+        tenantId,
+        deletedAt: null,
+        ...(search
+          ? {
+              OR: [
+                { name: { contains: search, mode: 'insensitive' } },
+                { phone: { contains: digits.length >= 2 ? digits : search } },
+                { email: { contains: search, mode: 'insensitive' } },
+                { company: { contains: search, mode: 'insensitive' } },
+                { tgUsername: { contains: search.replace(/^@/, ''), mode: 'insensitive' } },
+              ],
+            }
+          : {}),
+      },
+      select: {
+        id: true,
+        name: true,
+        phone: true,
+        company: true,
+        tgUsername: true,
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 40,
+    });
+
+    return { success: true as const, customers };
+  } catch (error) {
+    return { success: false as const, error: errorMessage(error), customers: [] };
   }
 }
 

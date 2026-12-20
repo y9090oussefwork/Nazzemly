@@ -14,8 +14,10 @@ import {
   PackageX,
   Plus,
   RefreshCw,
+  Search,
   Send,
   Sparkles,
+  X,
 } from 'lucide-react';
 import {
   saveCatalogService,
@@ -30,6 +32,7 @@ import { useDashboardUser } from '@/app/dashboard/dashboard-shell';
 import { readClientCache, writeClientCache } from '@/lib/client-cache';
 import HelpTip from '@/app/dashboard/help-tip';
 import FulfillmentManager from './fulfillment-manager';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 
 type Catalog = Awaited<ReturnType<typeof getCatalog>>;
 type Service = Catalog['uncategorizedServices'][number];
@@ -166,13 +169,24 @@ function ServiceForm({
   };
   return (
     <form onSubmit={submit} className="grid gap-4 md:grid-cols-2">
-      <label>
+      <div>
         <FieldLabel tip="ضع الخدمة تحت القسم المناسب؛ مثال: Plus وPro وBusiness كلها تحت تصنيف ChatGPT.">التصنيف</FieldLabel>
-        <select value={form.categoryId} onChange={(event) => setForm({ ...form, categoryId: event.target.value })} className={inputClass}>
-          <option value="">بدون تصنيف</option>
-          {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
-        </select>
-      </label>
+        <SearchableSelect
+          options={[
+            { value: '', label: 'بدون تصنيف' },
+            ...categories.map((category) => ({
+              value: category.id,
+              label: category.name,
+            })),
+          ]}
+          value={form.categoryId}
+          onChange={(categoryId) => setForm({ ...form, categoryId })}
+          placeholder="اختر التصنيف..."
+          searchPlaceholder="ابحث باسم التصنيف..."
+          emptyText="لا يوجد تصنيف مطابق."
+          ariaLabel="اختيار التصنيف"
+        />
+      </div>
       <label>
         <FieldLabel tip="اسم المنتج الذي يراه فريقك والعميل؛ مثال: ChatGPT Plus.">اسم الخدمة</FieldLabel>
         <input required value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} className={inputClass} placeholder="ChatGPT Plus" />
@@ -340,6 +354,7 @@ export default function ServicesPage() {
   const [interests, setInterests] = useState<Interest[]>([]);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState('');
+  const [serviceSearch, setServiceSearch] = useState('');
   const [isPending, startTransition] = useTransition();
 
   const refresh = async (silent = false) => {
@@ -369,6 +384,23 @@ export default function ServicesPage() {
 
   const allServices = catalog ? [...catalog.categories.flatMap((category) => category.services), ...catalog.uncategorizedServices] : [];
   const stockAlerts = allServices.flatMap((service) => service.plans).filter((plan) => plan.trackInventory && plan.stockQuantity === 0).length;
+  const searchNeedle = serviceSearch.trim().toLowerCase();
+  const matchesService = (service: Service, categoryName = '') => {
+    if (!searchNeedle) return true;
+    const planText = service.plans.map((p) => p.name).join(' ');
+    return `${service.name} ${service.description || ''} ${categoryName} ${planText}`.toLowerCase().includes(searchNeedle);
+  };
+  const filteredCategories = catalog
+    ? catalog.categories
+        .map((category) => ({
+          ...category,
+          services: category.services.filter((service) => matchesService(service, category.name)),
+        }))
+        .filter((category) => !searchNeedle || category.services.length > 0 || category.name.toLowerCase().includes(searchNeedle))
+    : [];
+  const filteredUncategorized = catalog
+    ? catalog.uncategorizedServices.filter((service) => matchesService(service))
+    : [];
 
   useEffect(() => {
     if (!focusedServiceId || !catalog) return;
@@ -391,7 +423,23 @@ export default function ServicesPage() {
     <section dir="rtl" className="mx-auto max-w-7xl space-y-6">
       <header className="flex flex-col gap-4 border-b border-zinc-800 pb-6 lg:flex-row lg:items-end lg:justify-between">
         <div><p className="flex items-center gap-2 text-sm font-bold text-emerald-400"><Sparkles className="h-4 w-4" />كتالوج ذكي ومتكامل</p><h1 className="mt-2 text-3xl font-black">الخدمات والأسعار والمخزون</h1><p className="mt-2 max-w-3xl text-sm leading-7 text-zinc-400">أنشئ الأقسام والخدمات والمدد من مكان واحد، وسيظهر كل ما تسمح به تلقائياً داخل بوت متجرك.</p></div>
-        <button onClick={() => void refresh()} className="inline-flex items-center justify-center gap-2 rounded-xl border border-zinc-700 px-4 py-3 text-sm font-bold text-zinc-300 transition-colors duration-150 hover:bg-zinc-900 active:scale-[0.98]"><RefreshCw className="h-4 w-4" />تحديث البيانات</button>
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+          <div className="relative flex-1 sm:w-72">
+            <Search className="pointer-events-none absolute right-3 top-3.5 h-4 w-4 text-zinc-500" />
+            <input
+              value={serviceSearch}
+              onChange={(event) => setServiceSearch(event.target.value)}
+              placeholder="ابحث باسم الخدمة أو الباقة أو القسم..."
+              className={`${inputClass} pr-10 pl-9`}
+            />
+            {serviceSearch ? (
+              <button type="button" onClick={() => setServiceSearch('')} aria-label="مسح البحث" className="absolute left-3 top-3.5 text-zinc-500 hover:text-zinc-200">
+                <X className="h-4 w-4" />
+              </button>
+            ) : null}
+          </div>
+          <button onClick={() => void refresh()} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-zinc-700 px-4 py-3 text-sm font-bold text-zinc-300 transition-colors duration-150 hover:bg-zinc-900 active:scale-[0.98]"><RefreshCw className="h-4 w-4" />تحديث البيانات</button>
+        </div>
       </header>
 
       {notice ? <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-100"><span>{notice}</span><button onClick={() => setNotice('')} className="text-zinc-400">إغلاق</button></div> : null}
@@ -405,14 +453,20 @@ export default function ServicesPage() {
         <details open={!allServices.length} className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5"><summary className="flex cursor-pointer list-none items-center justify-between text-lg font-black"><span className="flex items-center gap-2"><Plus className="h-5 w-5 text-emerald-400" />إضافة خدمة</span><ChevronDown className="h-5 w-5 text-zinc-500" /></summary><p className="my-3 text-sm leading-7 text-zinc-500">اكتب بيانات الخدمة والسعر فقط. لا تحتاج إلى إدخال مخزون الآن، وستضاف مدة أساسية غير محدودة تلقائياً. إذا كانت لديك كمية محدودة يمكنك تفعيل المخزون لاحقاً من تعديل المدة.</p><ServiceForm categories={catalog.categories} onSaved={refresh} setNotice={setNotice} /></details>
       </div>
 
-      {catalog.categories.map((category) => (
+      {filteredCategories.map((category) => (
         <section key={category.id} className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="flex items-center gap-2 text-xl font-black"><Layers3 className="h-5 w-5 text-emerald-400" />{category.name}</h2><p className="mt-1 text-sm text-zinc-500">{category.description || 'تصنيف خدمات'}</p></div><button disabled={isPending} onClick={() => startTransition(async () => { const result = await setCatalogItemState({ type: 'category', id: category.id, showInBot: !category.showInBot }); setNotice(result.success ? 'تم تحديث ظهور التصنيف في البوت.' : result.error || 'تعذر التحديث.'); if (result.success) await refresh(); })} className="rounded-xl border border-zinc-700 px-3 py-2 text-xs font-bold text-zinc-300 transition-colors duration-150 hover:bg-zinc-900">{category.showInBot ? 'إخفاء التصنيف من البوت' : 'إظهار التصنيف في البوت'}</button></div>
           <div className="space-y-4">{category.services.map((service) => <ServiceCard key={service.id} service={service} categories={catalog.categories} refresh={refresh} setNotice={setNotice} currency={catalog.currency} isFocused={service.id === focusedServiceId} />)}{!category.services.length ? <div className="rounded-2xl border border-dashed border-zinc-800 p-8 text-center text-sm text-zinc-500">لا توجد خدمات في هذا التصنيف بعد.</div> : null}</div>
         </section>
       ))}
 
-      {catalog.uncategorizedServices.length ? <section className="space-y-4"><h2 className="text-xl font-black">خدمات بدون تصنيف</h2>{catalog.uncategorizedServices.map((service) => <ServiceCard key={service.id} service={service} categories={catalog.categories} refresh={refresh} setNotice={setNotice} currency={catalog.currency} isFocused={service.id === focusedServiceId} />)}</section> : null}
+      {filteredUncategorized.length ? <section className="space-y-4"><h2 className="text-xl font-black">خدمات بدون تصنيف</h2>{filteredUncategorized.map((service) => <ServiceCard key={service.id} service={service} categories={catalog.categories} refresh={refresh} setNotice={setNotice} currency={catalog.currency} isFocused={service.id === focusedServiceId} />)}</section> : null}
+
+      {searchNeedle && !filteredCategories.length && !filteredUncategorized.length ? (
+        <div className="rounded-2xl border border-dashed border-zinc-700 p-10 text-center text-sm text-zinc-400">
+          لا توجد خدمات مطابقة لعبارة «{serviceSearch}».
+        </div>
+      ) : null}
 
       <section className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><h2 className="flex items-center gap-2 text-xl font-black"><BellRing className="h-5 w-5 text-amber-300" />قائمة العملاء المهتمين</h2><p className="mt-1 text-sm text-zinc-500">العملاء الذين طلبوا إشعارهم عند عودة خدمة نفد مخزونها.</p></div><HelpTip text="عند تحويل مخزون خطة من صفر إلى كمية متاحة، يحاول النظام إشعار كل عميل مرتبط بتيليجرام تلقائياً." /></div>

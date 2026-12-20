@@ -29,7 +29,11 @@ export default function CustomersPage() {
   const searchParams = useSearchParams();
   const legacyCustomerId = searchParams.get('customerId');
   const [customers, setCustomers] = useState<Customer[]>([]);
+  const [totalCustomers, setTotalCustomers] = useState<number>(0);
+  const [page, setPage] = useState(1);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [query, setQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [tagFilter, setTagFilter] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkMode, setBulkMode] = useState<BulkMode>(null);
@@ -43,31 +47,57 @@ export default function CustomersPage() {
   const [pending, startTransition] = useTransition();
 
   const dashboardUser = useDashboardUser();
-  const cacheKey = `${dashboardUser?.tenantId || 'tenant'}:customers:${query}`;
+  const cacheKey = `${dashboardUser?.tenantId || 'tenant'}:customers:${debouncedQuery}`;
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedQuery(query.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [query]);
 
   useEffect(() => { if (legacyCustomerId) router.replace(`/dashboard/customers/${legacyCustomerId}`); }, [legacyCustomerId, router]);
-  const fetchCustomers = async (silent = false) => {
+  const fetchCustomers = async (silent = false, searchOverride?: string) => {
     if (!silent) setLoading(true);
-    const result = await getCustomers({ search: query, pageSize: 100 });
+    const activeSearch = searchOverride !== undefined ? searchOverride : debouncedQuery;
+    const result = await getCustomers({ search: activeSearch, page: 1, pageSize: 100 });
     if (result.success) {
+      const total = result.pagination?.total ?? result.customers.length;
       setCustomers(result.customers as Customer[]);
-      writeClientCache(cacheKey, result.customers);
+      setTotalCustomers(total);
+      setPage(1);
+      writeClientCache(cacheKey, { customers: result.customers, total });
     } else {
       setNotice(result.error || 'تعذر جلب العملاء.');
     }
     setLoading(false);
   };
+  const loadMoreCustomers = async () => {
+    setLoadingMore(true);
+    const nextPage = page + 1;
+    const result = await getCustomers({ search: debouncedQuery, page: nextPage, pageSize: 100 });
+    if (result.success) {
+      setCustomers((prev) => {
+        const seen = new Set(prev.map((c) => c.id));
+        const appended = (result.customers as Customer[]).filter((c) => !seen.has(c.id));
+        return [...prev, ...appended];
+      });
+      setTotalCustomers(result.pagination?.total ?? totalCustomers);
+      setPage(nextPage);
+    }
+    setLoadingMore(false);
+  };
   const refresh = async () => {
-    await fetchCustomers(false);
+    await fetchCustomers(false, query.trim());
   };
   useEffect(() => {
     if (legacyCustomerId) return;
     let active = true;
     void Promise.resolve().then(async () => {
       if (!active) return;
-      const cached = readClientCache<Customer[]>(cacheKey);
+      const cached = readClientCache<{ customers: Customer[]; total: number }>(cacheKey);
       if (cached) {
-        setCustomers(cached.data);
+        setCustomers(cached.data.customers);
+        setTotalCustomers(cached.data.total);
+        setPage(1);
         setLoading(false);
         if (cached.isFresh) return;
       }
@@ -132,7 +162,7 @@ export default function CustomersPage() {
   if (legacyCustomerId) return <main className="grid min-h-64 place-items-center" dir="rtl"><p className="rounded-xl border border-zinc-800 bg-zinc-900 px-5 py-4 text-sm font-bold text-zinc-300">جارٍ فتح ملف العميل…</p></main>;
 
   return <main className="mx-auto max-w-7xl space-y-6 pb-12" dir="rtl">
-    <header className="flex flex-col gap-4 border-b border-zinc-800 pb-6 lg:flex-row lg:items-end lg:justify-between"><div><h1 className="text-3xl font-black tracking-tight text-white">العملاء</h1><p className="mt-2 text-sm font-medium text-zinc-400">اعرض شرائح العملاء، نفّذ إجراءً جماعيًا، وافتح ملف كل عميل لمعرفة كل تعاملاته.</p></div><form onSubmit={(event) => { event.preventDefault(); void refresh(); }} className="flex w-full gap-2 sm:w-auto"><label className="relative flex-1 sm:w-80"><Search className="absolute right-3 top-3.5 h-4 w-4 text-zinc-500" /><input value={query} onChange={(event) => setQuery(event.target.value)} className={`${inputClass} pr-10`} placeholder="ابحث بالاسم أو الرقم" /></label><button className="rounded-xl bg-emerald-500 px-4 py-3 text-sm font-black text-zinc-950 hover:bg-emerald-400">بحث</button><button type="button" onClick={() => void refresh()} aria-label="تحديث العملاء" className="rounded-xl border border-zinc-700 px-3 text-zinc-300 hover:bg-zinc-800"><RefreshCw className="h-4 w-4" /></button></form></header>
+    <header className="flex flex-col gap-4 border-b border-zinc-800 pb-6 lg:flex-row lg:items-end lg:justify-between"><div><h1 className="text-3xl font-black tracking-tight text-white">العملاء {totalCustomers > 0 ? <span className="mr-1 rounded-lg bg-zinc-800 px-2.5 py-1 align-middle text-sm font-bold text-zinc-300">{totalCustomers}</span> : null}</h1><p className="mt-2 text-sm font-medium text-zinc-400">ابحث بالاسم أو الرقم أو @تيليجرام، فلتر بالشرائح، وافتح ملف كل عميل لمعرفة كل تعاملاته.</p></div><form onSubmit={(event) => { event.preventDefault(); void refresh(); }} className="flex w-full gap-2 sm:w-auto"><div className="relative flex-1 sm:w-80"><Search className="pointer-events-none absolute right-3 top-3.5 h-4 w-4 text-zinc-500" /><input value={query} onChange={(event) => setQuery(event.target.value)} className={`${inputClass} pr-10 pl-9`} placeholder="ابحث بالاسم، الهاتف، أو @تيليجرام..." />{query ? <button type="button" onClick={() => setQuery('')} aria-label="مسح البحث" className="absolute left-3 top-3.5 text-zinc-500 hover:text-zinc-200"><X className="h-4 w-4" /></button> : null}</div><button className="rounded-xl bg-emerald-500 px-4 py-3 text-sm font-black text-zinc-950 hover:bg-emerald-400">بحث</button><button type="button" onClick={() => void refresh()} aria-label="تحديث العملاء" className="rounded-xl border border-zinc-700 px-3 text-zinc-300 hover:bg-zinc-800"><RefreshCw className="h-4 w-4" /></button></form></header>
 
     {notice ? <div role="status" className="flex items-center justify-between rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-4 py-3 text-sm font-bold text-emerald-100"><span>{notice}</span><button onClick={() => setNotice('')} aria-label="إغلاق"><X className="h-4 w-4" /></button></div> : null}
 
@@ -145,6 +175,20 @@ export default function CustomersPage() {
     </section> : null}
 
     {loading ? <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{[1, 2, 3, 4, 5, 6].map((item) => <div key={item} className="h-52 animate-pulse rounded-2xl border border-zinc-800 bg-zinc-900/45" />)}</div> : <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{visibleCustomers.map((customer) => <article key={customer.id} className={`flex min-h-56 flex-col rounded-2xl border bg-zinc-900/55 p-5 transition-colors ${selectedSet.has(customer.id) ? 'border-emerald-500/50 bg-emerald-500/5' : 'border-zinc-800 hover:border-zinc-700'}`}><div className="flex items-start justify-between gap-3"><div className="flex min-w-0 items-start gap-3"><input type="checkbox" checked={selectedSet.has(customer.id)} onChange={() => toggleCustomer(customer.id)} aria-label={`اختيار ${customer.name}`} className="mt-1 h-4 w-4 shrink-0 accent-emerald-400" /><Link href={`/dashboard/customers/${customer.id}`} className="flex min-w-0 items-start gap-3 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-500 font-black text-zinc-950">{customer.name.slice(0, 1)}</span><div className="min-w-0"><h2 className="truncate font-black text-white transition-colors hover:text-emerald-300">{customer.name}</h2><p dir="ltr" className="mt-1 text-sm text-zinc-500">{customer.phone}</p></div></Link></div><button onClick={() => begin(customer)} aria-label={`تعديل ${customer.name}`} className="rounded-lg p-2 text-zinc-400 hover:bg-zinc-800 hover:text-white"><Pencil className="h-4 w-4" /></button></div><p className="mt-4 line-clamp-2 min-h-10 text-sm leading-5 text-zinc-500">{customer.notes || 'لا توجد ملاحظات مسجلة.'}</p><div className="mt-4 flex flex-wrap gap-2 text-xs">{customer.tags.slice(0, 3).map((tag) => <button type="button" onClick={() => setTagFilter(tag)} key={tag} className="rounded-full border border-zinc-700 bg-zinc-950 px-2.5 py-1 font-bold text-zinc-300 transition-colors hover:border-emerald-500/50 hover:text-emerald-200">{tag}</button>)}{customer.tags.length > 3 ? <span className="rounded-full bg-zinc-800 px-2.5 py-1 font-bold text-zinc-400">+{customer.tags.length - 3}</span> : null}<span className="rounded-full bg-zinc-800 px-2.5 py-1 font-bold text-zinc-300">{customer._count?.subscriptions || 0} اشتراك</span><span className="rounded-full bg-zinc-800 px-2.5 py-1 font-bold text-zinc-300">{stageLabels[customer.stage] || customer.stage}</span></div><Link href={`/dashboard/customers/${customer.id}`} className="mt-auto inline-flex items-center justify-between border-t border-zinc-800 pt-4 text-sm font-black text-emerald-300 hover:text-emerald-200"><span>فتح ملف العميل</span><ArrowLeft className="h-4 w-4" /></Link></article>)}{!visibleCustomers.length ? <div className="col-span-full rounded-2xl border border-dashed border-zinc-700 px-5 py-14 text-center text-sm font-bold text-zinc-500">لا توجد نتائج ضمن هذا الفلتر.</div> : null}</section>}
+
+    {!loading && customers.length < totalCustomers ? (
+      <div className="flex flex-col items-center gap-2 pt-2">
+        <p className="text-xs font-semibold text-zinc-500">عرض {customers.length} من أصل {totalCustomers} عميل</p>
+        <button
+          type="button"
+          disabled={loadingMore}
+          onClick={() => void loadMoreCustomers()}
+          className="rounded-xl border border-zinc-700 bg-zinc-900 px-5 py-2.5 text-sm font-bold text-zinc-200 hover:bg-zinc-800 disabled:opacity-50"
+        >
+          {loadingMore ? 'جارٍ تحميل المزيد…' : `عرض المزيد (${totalCustomers - customers.length} متبقي)`}
+        </button>
+      </div>
+    ) : null}
 
     {editing ? <div className="fixed inset-0 z-50 overflow-y-auto bg-black/75 p-3 backdrop-blur-sm sm:p-6" role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target) setEditing(null); }}><form onSubmit={save} role="dialog" aria-modal="true" className="mx-auto my-4 w-full max-w-2xl rounded-2xl border border-zinc-700 bg-zinc-900 p-5 shadow-2xl shadow-black/50 sm:my-8 sm:p-6"><div className="flex items-start justify-between gap-4"><div><h2 className="text-xl font-black">تعديل {editing.name}</h2><p className="mt-1 text-sm text-zinc-500">أو افتح ملف العميل لرؤية كل سجل التعاملات.</p></div><button type="button" onClick={() => setEditing(null)} aria-label="إغلاق" className="rounded-lg p-2 text-zinc-400 hover:bg-zinc-800 hover:text-white"><X className="h-5 w-5" /></button></div><div className="mt-6 grid gap-3 sm:grid-cols-2"><input required value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} className={inputClass} placeholder="الاسم" /><input required dir="ltr" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} className={inputClass} placeholder="الهاتف" /><input dir="ltr" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} className={inputClass} placeholder="البريد الإلكتروني" /><input value={form.company} onChange={(event) => setForm({ ...form, company: event.target.value })} className={inputClass} placeholder="الشركة" /></div><input value={form.tags} onChange={(event) => setForm({ ...form, tags: event.target.value })} className={`mt-3 ${inputClass}`} placeholder="وسوم مفصولة بفاصلة: مهم، تجديد" /><textarea value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} className={`mt-3 min-h-32 ${inputClass}`} placeholder="ملاحظات وتفاصيل المتابعة" /><div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><button type="button" onClick={() => setEditing(null)} className="rounded-xl border border-zinc-700 px-4 py-3 text-sm font-bold text-zinc-200 hover:bg-zinc-800">إلغاء</button><button disabled={pending} className="rounded-xl bg-emerald-500 px-5 py-3 text-sm font-black text-zinc-950 hover:bg-emerald-400 disabled:opacity-50">{pending ? 'جارٍ الحفظ…' : 'حفظ التعديلات'}</button></div></form></div> : null}
   </main>;

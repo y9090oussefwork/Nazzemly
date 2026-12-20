@@ -329,14 +329,28 @@ export default function OrdersPage() {
         ))}
       </div>
 
-      <div className="grid gap-3 rounded-2xl border border-zinc-800 bg-zinc-900/55 p-4 lg:grid-cols-[1fr_16rem_auto]">
-        <label className="relative"><Search className="absolute right-3 top-3.5 h-4 w-4 text-zinc-600" /><input value={query} onChange={(event) => setQuery(event.target.value)} className={`${inputClass} pr-10`} placeholder="اسم العميل، الهاتف، الخدمة أو رقم الطلب" /></label>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          void refresh();
+        }}
+        className="grid gap-3 rounded-2xl border border-zinc-800 bg-zinc-900/55 p-4 lg:grid-cols-[1fr_16rem_auto]"
+      >
+        <div className="relative">
+          <Search className="pointer-events-none absolute right-3 top-3.5 h-4 w-4 text-zinc-600" />
+          <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            className={`${inputClass} pr-10`}
+            placeholder="اسم العميل، الهاتف، الخدمة أو رقم الطلب"
+          />
+        </div>
         <select value={status} onChange={(event) => setStatus(event.target.value)} className={inputClass}>
           <option value="">كل الحالات</option>
           {Object.entries(statusLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select>
-        <button onClick={() => void refresh()} className="rounded-xl bg-emerald-500 px-5 py-3 text-sm font-black text-zinc-950 hover:bg-emerald-400">بحث</button>
-      </div>
+        <button type="submit" className="rounded-xl bg-emerald-500 px-5 py-3 text-sm font-black text-zinc-950 hover:bg-emerald-400">بحث</button>
+      </form>
 
       {loading ? (
         <div className="space-y-3">{[1, 2, 3].map((item) => <div key={item} className="h-32 animate-pulse rounded-2xl border border-zinc-800 bg-zinc-900/50" />)}</div>

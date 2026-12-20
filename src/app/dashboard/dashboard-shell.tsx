@@ -34,6 +34,7 @@ import {
   exitMerchantDashboard,
 } from '@/app/actions/superadmin';
 import DashboardAccessGate from './dashboard-access-gate';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 
 const THEME_STORAGE_KEY = 'nazzemly_dashboard_theme';
 
@@ -422,22 +423,28 @@ export default function DashboardShell({
 
             <div className="flex flex-wrap items-center gap-2">
               {switchStores.length > 1 ? (
-                <label className="inline-flex items-center gap-1.5">
-                  <Store className="h-3.5 w-3.5 text-[var(--gl-muted)]" />
-                  <select
-                    aria-label="التبديل إلى متجر آخر"
+                <div className="inline-flex items-center gap-1.5 min-w-[180px]">
+                  <Store className="h-3.5 w-3.5 shrink-0 text-[var(--gl-muted)]" />
+                  <SearchableSelect
+                    compact
                     disabled={switching}
                     value={sessionInfo.tenantId}
-                    onChange={(e) => handleSwitchStore(e.target.value)}
-                    className="rounded-lg border border-[var(--gl-border)] bg-[var(--gl-surface)] px-2.5 py-1 text-xs font-bold text-[var(--gl-ink)] outline-none disabled:opacity-50"
-                  >
-                    {switchStores.map((store) => (
-                      <option key={store.id} value={store.id}>
-                        {store.storeName}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    onChange={(nextId) => {
+                      if (nextId && nextId !== sessionInfo.tenantId) {
+                        handleSwitchStore(nextId);
+                      }
+                    }}
+                    options={switchStores.map((store) => ({
+                      value: store.id,
+                      label: store.storeName,
+                      badge: store.saasStatus === 'active' ? 'نشط' : 'منتهي',
+                    }))}
+                    searchPlaceholder="ابحث باسم المتجر..."
+                    emptyText="لا يوجد متجر مطابق."
+                    ariaLabel="التبديل إلى متجر آخر"
+                    className="min-w-[165px]"
+                  />
+                </div>
               ) : null}
 
               <Link

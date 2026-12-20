@@ -10,6 +10,7 @@ import { deleteBotAutomation, queueBroadcast, rotateSmsWebhookSecret, saveBotAut
 import { getOperationsPageBundle } from '@/app/actions/dashboard-bundles';
 import { readClientCache, writeClientCache } from '@/lib/client-cache';
 import { useDashboardUser } from '../dashboard-shell';
+import { CustomerCombobox } from '@/components/ui/customer-combobox';
 
 type Tab = 'crm' | 'team' | 'bot';
 
@@ -114,12 +115,20 @@ function OperationsWorkspace() {
             </div>
           </div>
           <form onSubmit={(event) => submit(event, async () => {
+            if (!deal.customerId) return { success: false, error: 'اختر العميل أولاً.' };
             const result = await saveDeal({ ...deal, value: Number(deal.value) });
             if (result.success) setDeal({ customerId: '', title: '', value: '', stage: 'new' });
             return result;
           })} className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5">
             <h2 className="mb-4 text-lg font-black">صفقة جديدة</h2>
-            <select required value={deal.customerId} onChange={(e) => setDeal({ ...deal, customerId: e.target.value })} className="mb-3 w-full rounded-xl bg-zinc-950 p-3 text-sm"><option value="">اختر العميل</option>{customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name} — {customer.phone}</option>)}</select>
+            <div className="mb-3">
+              <CustomerCombobox
+                customers={customers}
+                value={deal.customerId}
+                onChange={(customerId) => setDeal({ ...deal, customerId })}
+                placeholder="ابحث واختر العميل..."
+              />
+            </div>
             <input required value={deal.title} onChange={(e) => setDeal({ ...deal, title: e.target.value })} placeholder="اسم الصفقة" className="mb-3 w-full rounded-xl bg-zinc-950 p-3 text-sm" />
             <input required min="0" type="number" value={deal.value} onChange={(e) => setDeal({ ...deal, value: e.target.value })} placeholder="القيمة" className="mb-3 w-full rounded-xl bg-zinc-950 p-3 text-sm" />
             <select value={deal.stage} onChange={(e) => setDeal({ ...deal, stage: e.target.value })} className="mb-3 w-full rounded-xl bg-zinc-950 p-3 text-sm">{['new', 'qualified', 'proposal', 'negotiation', 'won', 'lost'].map((stage) => <option key={stage}>{stage}</option>)}</select>
