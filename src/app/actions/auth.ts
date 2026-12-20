@@ -2,7 +2,7 @@
 
 import { prisma } from '@/lib/prisma';
 import { getSession, login, logout } from '@/lib/session';
-import { hashPassword, verifyPassword } from '@/lib/security';
+import { hashPassword, tryEncryptOwnerCredential, verifyPassword } from '@/lib/security';
 import { normalizeUsername } from '@/lib/validation';
 import { writeAuditLog } from '@/lib/audit';
 
@@ -56,6 +56,11 @@ export async function loginMerchant(usernameInput: string, passwordInput: string
       return { success: false, error: 'اسم المستخدم أو كلمة المرور غير صحيحة' };
     }
 
+    const encryptedBackfill =
+      user.role !== 'super_admin' && !user.ownerCredentialEncrypted
+        ? tryEncryptOwnerCredential(passwordInput)
+        : null;
+
     await prisma.user.update({
       where: { id: user.id },
       data: {
@@ -63,6 +68,7 @@ export async function loginMerchant(usernameInput: string, passwordInput: string
         lockedUntil: null,
         lastLoginAt: new Date(),
         ...(verification.needsRehash ? { password: await hashPassword(passwordInput) } : {}),
+        ...(encryptedBackfill ? { ownerCredentialEncrypted: encryptedBackfill } : {}),
       },
     });
 

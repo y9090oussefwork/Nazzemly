@@ -274,7 +274,7 @@ export function MerchantCredentialsModal({
                         </p>
                       ) : (
                         <p className="text-[11px] font-semibold text-amber-200/80">
-                          غير محفوظة (حساب قديم)
+                          مشفّرة أحادياً — ستُحفظ تلقائياً عند أول دخول للتاجر
                         </p>
                       )}
                     </div>
